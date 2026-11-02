@@ -50,7 +50,7 @@ io-vdir = { version = "0.2", default-features = false, features = ["client", "se
 io-webdav = { version = "0.5", default-features = false, features = ["client"], optional = true }
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 log = "0.4"
-mail-parser = { version = "0.11", default-features = false, features = ["full_encoding"] }
+mime-rs = { version = "0.0.1", git = "https://github.com/pimalaya/mime-rs", rev = "d7ea03296a197647a6effeb593a8528b47bdb0ed", default-features = false, features = ["parser", "base64", "encoding"] }
 pimalaya-cli = { version = "0.2", default-features = false, features = ["terminal", "table", "prompt"] }
 pimalaya-config = { version = "0.2.1", default-features = false, features = ["toml", "secret"] }
 pimalaya-stream = { version = "0.3", default-features = false, features = ["std"] }

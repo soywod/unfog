@@ -9,7 +9,11 @@ use std::io::{IsTerminal, Read, stdin};
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use jiff::Timestamp;
-use mail_parser::MessageParser;
+use mime::{
+    header::spec::MimeHeaderForm,
+    tree::{cst::MimeCst, parse::MimeParseOptions},
+    value::MimeHeaderValue,
+};
 use pimalaya_cli::printer::Printer;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -178,13 +182,34 @@ fn message(text: &str) -> Option<Message> {
         return None;
     }
 
-    let parsed = MessageParser::default().parse_headers(text.as_bytes())?;
-    let subject = parsed
-        .subject()
+    // NOTE: the parse stops after the header block, the body left unread.
+    let opts = MimeParseOptions {
+        structure_depth: Some(0),
+        ..Default::default()
+    };
+    let parsed = MimeCst::parse_with(text.as_bytes(), opts);
+    let header = &parsed.root.header;
+
+    // NOTE: a field stated twice reads as its last occurrence, and a
+    // Message-ID holding several ids as its last one.
+    let subject = header.get_all("Subject").last().and_then(|field| {
+        match field.read_as(MimeHeaderForm::Text) {
+            MimeHeaderValue::Text(subject) => Some(subject),
+            _ => None,
+        }
+    });
+    let subject = subject
+        .as_deref()
         .map(str::trim)
         .filter(|subject| !subject.is_empty());
-    let mid = parsed
-        .message_id()
+    let mid = header.get_all("Message-ID").last().and_then(|field| {
+        match field.read_as(MimeHeaderForm::MessageIds) {
+            MimeHeaderValue::MessageIds(mut ids) => ids.pop(),
+            _ => None,
+        }
+    });
+    let mid = mid
+        .as_deref()
         .map(|mid| mid.trim().trim_start_matches('<').trim_end_matches('>'))
         .filter(|mid| !mid.is_empty());
 
@@ -251,6 +276,20 @@ mod tests {
 
         assert!(message("Call Jo: about the lease\nsoon").is_none());
         assert!(message("Note:buy milk").is_none());
+    }
+
+    #[test]
+    fn a_message_reads_its_last_fields_unfolded_in_their_charset() {
+        let mail = "Subject: Draft\nSubject: Lunch  on\n\t=?ISO-8859-1?B?Q2Fm6Q==?= \
+                    =?ISO-8859-1?Q?_=E0_midi?=\nMessage-ID: <old@example.org>\n\
+                    Message-ID: <a@example.org> <b@example.org>\n\nBody\n";
+        let parsed = message(mail).unwrap();
+        assert_eq!(parsed.subject, "Lunch  on Café à midi");
+        assert_eq!(parsed.mid.as_deref(), Some("b@example.org"));
+
+        let parsed = message("Message-ID: <c@example.org>\n\n").unwrap();
+        assert_eq!(parsed.subject, "(no subject)");
+        assert!(message("X-Note: =?UTF-8?Q?nothing?=\n\n").is_none());
     }
 
     #[test]
