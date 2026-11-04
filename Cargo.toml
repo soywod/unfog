@@ -43,11 +43,11 @@ crossterm = { version = "0.29", default-features = false, features = ["serde"] }
 getrandom = "0.4"
 humansize = "2"
 ical-rs = { version = "0.6", default-features = false, features = ["parser", "tzdb"] }
-io-http = { version = "0.5", default-features = false, optional = true }
+io-http = { version = "0.6", default-features = false, optional = true }
 io-pim-discovery = { version = "0.8", default-features = false, features = ["autoconfig", "pacc", "rfc6764", "stream"] }
 io-pimdir = { version = "0.8", default-features = false, features = ["client"], optional = true }
 io-vdir = { version = "0.2", default-features = false, features = ["client", "serde"], optional = true }
-io-webdav = { version = "0.5", default-features = false, features = ["client"], optional = true }
+io-webdav = { version = "0.7", default-features = false, features = ["client"], optional = true }
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 log = "0.4"
 mime-rs = { version = "0.0.1", git = "https://github.com/pimalaya/mime-rs", rev = "d7ea03296a197647a6effeb593a8528b47bdb0ed", default-features = false, features = ["parser", "base64", "encoding"] }
@@ -70,5 +70,4 @@ ical-rs = { git = "https://github.com/pimalaya/ical", rev = "caa14225152a7aff6d8
 io-http = { git = "https://github.com/pimalaya/io-http", rev = "e1815307771c1ec65a86b77256d46c33241d3038" }
 #io-msgraph = { git = "https://github.com/pimalaya/io-msgraph", rev = "2ae26370aefa671c16316dbad98107634436bce6" }
 io-pimdir = { git = "https://github.com/pimalaya/io-pimdir", rev = "8907303902a8d159ad40d27934de802c3afa7d24" }
-io-webdav = { git = "https://github.com/pimalaya/io-webdav", rev = "b2b9a00462f7d371de3fb419e53288f0a13cee39" }
 pimalaya-cli = { git = "https://github.com/pimalaya/cli", rev = "55b66933950f02541892407667e5e0b254245871" }
