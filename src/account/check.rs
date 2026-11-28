@@ -1,23 +1,21 @@
 //! # Account check
 //!
-//! The `account check` command, and the per-backend test the wizard
-//! reuses on the account it has just built.
+//! The `account check` command: every backend of the account opened as
+//! a command would open it, one row each.
 
-use std::{fmt, path::PathBuf};
+use std::path::PathBuf;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, bail};
 use clap::Parser;
-use pimalaya_cli::printer::Printer;
+use pimalaya_cli::{
+    account::{AccountCheck, AccountCheckOutput, BackendCheck},
+    printer::Printer,
+};
 #[cfg(feature = "caldav")]
 use pimalaya_config::secret::SecretResolver;
 use pimalaya_config::toml::TomlConfig;
-use schemars::JsonSchema;
-use serde::Serialize;
 
-use crate::{
-    backend::Backend,
-    config::{AccountConfig, Config, NO_CONFIG_HINT},
-};
+use crate::{backend::Backend, cli::load_config, config::AccountConfig, error::ErrorCode};
 
 /// Validate the account configuration.
 ///
@@ -26,7 +24,8 @@ use crate::{
 /// checked against the filesystem, CalDAV by opening the connection and
 /// resolving the calendar home-set.
 ///
-/// JSON output: `{"account", "backends": [{"backend", "ok", "error"}]}`.
+/// JSON output: `{"accounts": [{"account", "backends": [{"backend",
+/// "ok", "code", "error", "tls"}]}]}`.
 #[derive(Debug, Parser)]
 pub struct AccountCheckCommand;
 
@@ -38,24 +37,21 @@ impl AccountCheckCommand {
         account_name: Option<&str>,
         backend: Backend,
     ) -> Result<()> {
-        let mut config = match Config::from_paths_or_default(config_paths)? {
-            Some(config) => config,
-            None => bail!("No configuration found, {NO_CONFIG_HINT}"),
-        };
-
-        let (name, account_config) = config
-            .take_account(account_name)?
-            .ok_or_else(|| anyhow!("Cannot find account"))?;
-
+        let mut config = load_config(config_paths)?;
+        let (name, account_config) = config.take_account(account_name)?;
         let backends = check_account(&account_config, backend);
 
         if backends.is_empty() {
             bail!("No backend matching `{backend}` is configured for this account");
         }
 
-        printer.out(AccountCheckOutput {
+        let account = AccountCheck {
             account: name,
             backends,
+        };
+
+        printer.out(AccountCheckOutput {
+            accounts: vec![account],
         })
     }
 }
@@ -63,17 +59,15 @@ impl AccountCheckCommand {
 /// Exercises every backend of `account_config` that `backend` allows,
 /// one report row each.
 ///
-/// Shared with the wizard, which tests the account it just built before
-/// printing it.
-///
 /// The credentials go through one resolver for the whole account, so an
 /// account whose blocks name the same command twice unlocks a
 /// `pass` or `gpg` entry once rather than once per backend. It is
 /// dropped with the check, holding plaintext while it lives.
-pub fn check_account(
-    #[allow(unused_variables)] account_config: &AccountConfig,
-    #[allow(unused_variables)] backend: Backend,
-) -> Vec<BackendCheck> {
+#[cfg_attr(
+    not(any(feature = "vdir", feature = "pimdir", feature = "caldav")),
+    allow(unused_variables, unused_mut)
+)]
+fn check_account(account_config: &AccountConfig, backend: Backend) -> Vec<BackendCheck<ErrorCode>> {
     let mut checks = Vec::new();
 
     #[cfg(feature = "caldav")]
@@ -83,39 +77,27 @@ pub fn check_account(
     if backend.allows_vdir()
         && let Some(config) = account_config.vdir.clone()
     {
-        checks.push(BackendCheck::from("vdir", check_vdir(config)));
+        checks.push(BackendCheck::new("vdir", check_vdir(config)));
     }
 
     #[cfg(feature = "pimdir")]
     if backend.allows_pimdir()
         && let Some(config) = account_config.pimdir.clone()
     {
-        checks.push(BackendCheck::from("pimdir", check_pimdir(config)));
+        checks.push(BackendCheck::new("pimdir", check_pimdir(config)));
     }
 
     #[cfg(feature = "caldav")]
     if backend.allows_caldav()
         && let Some(config) = account_config.caldav.clone()
     {
-        checks.push(BackendCheck::from(
+        checks.push(BackendCheck::new(
             "caldav",
             check_caldav(config, &mut resolver),
         ));
     }
 
     checks
-}
-
-/// Whether every checked backend answered.
-///
-/// Only the wizard asks, so it compiles with the backends the wizard
-/// configures.
-#[cfg(all(
-    feature = "wizard",
-    any(feature = "caldav", feature = "vdir", feature = "pimdir")
-))]
-pub fn all_ok(checks: &[BackendCheck]) -> bool {
-    !checks.is_empty() && checks.iter().all(|check| check.ok)
 }
 
 /// The vdir home has to be a directory that exists: everything else is
@@ -153,65 +135,11 @@ fn check_pimdir(config: crate::config::PimdirConfig) -> Result<()> {
 }
 
 /// Connecting and resolving the calendar home-set exercises DNS,
-/// TLS, authentication and the discovery chain in one go.
+/// TLS, authentication and the home-set walk in one go.
 #[cfg(feature = "caldav")]
 fn check_caldav(config: crate::config::CaldavConfig, resolver: &mut SecretResolver) -> Result<()> {
     crate::caldav::client::connect(&config, resolver)?;
     Ok(())
-}
-
-/// What `account check` reports.
-#[derive(Clone, Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AccountCheckOutput {
-    /// The account that was checked.
-    pub account: String,
-    /// One row per checked backend.
-    pub backends: Vec<BackendCheck>,
-}
-
-/// One backend's verdict.
-#[derive(Clone, Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct BackendCheck {
-    /// The backend name, as `--backend` spells it.
-    pub backend: &'static str,
-    /// Whether the backend answered.
-    pub ok: bool,
-    /// Why it did not, when it did not.
-    pub error: Option<String>,
-}
-
-impl BackendCheck {
-    fn from(backend: &'static str, result: Result<()>) -> Self {
-        match result {
-            Ok(()) => Self {
-                backend,
-                ok: true,
-                error: None,
-            },
-            Err(err) => Self {
-                backend,
-                ok: false,
-                error: Some(format!("{err:#}")),
-            },
-        }
-    }
-}
-
-impl fmt::Display for AccountCheckOutput {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Account: {}", self.account)?;
-
-        for check in &self.backends {
-            match &check.error {
-                None => writeln!(f, "  {}: OK", check.backend)?,
-                Some(err) => writeln!(f, "  {}: FAIL ({err})", check.backend)?,
-            }
-        }
-
-        Ok(())
-    }
 }
 
 #[cfg(all(test, feature = "pimdir"))]

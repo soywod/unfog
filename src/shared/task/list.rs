@@ -6,13 +6,10 @@
 use std::fmt;
 
 use anyhow::Result;
-use chrono::NaiveDate;
 use clap::Parser;
 use ical::component::IcalComponentKind;
-use pimalaya_cli::{
-    printer::Printer,
-    table::{Cell, Color, ContentArrangement, Row, Table, TableStyle},
-};
+use jiff::civil::Date;
+use pimalaya_cli::{columns::Columns, printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -47,14 +44,11 @@ pub struct TaskListCommand {
     pub status: Vec<TaskStatusArg>,
     /// Only list the tasks due before this day (exclusive, YYYY-MM-DD).
     #[arg(long, value_name = "DATE")]
-    pub due_before: Option<NaiveDate>,
+    pub due_before: Option<Date>,
     /// Only list the tasks carrying this category, the flag repeating:
     /// a task has to carry every one named.
     #[arg(long = "category", value_name = "TEXT")]
     pub categories: Vec<String>,
-    /// Maximum width of the rendered table, in terminal columns.
-    #[arg(long = "max-width", short = 'w', value_name = "COLUMNS")]
-    pub max_width: Option<u16>,
 }
 
 impl TaskListCommand {
@@ -86,20 +80,7 @@ impl TaskListCommand {
             })
             .collect();
 
-        printer.out(TaskListOutput {
-            style: client.account.table_style(),
-            arrangement: client.account.table_arrangement(),
-            max_width: self.max_width,
-            colors: TaskColors {
-                id: client.account.tasks_list_table_id_color(),
-                summary: client.account.tasks_list_table_summary_color(),
-                due: client.account.tasks_list_table_due_color(),
-                status: client.account.tasks_list_table_status_color(),
-                priority: client.account.tasks_list_table_priority_color(),
-                categories: client.account.tasks_list_table_categories_color(),
-            },
-            tasks,
-        })
+        printer.out(TaskListOutput { tasks })
     }
 
     /// Whether `task` passes every filter given.
@@ -117,7 +98,7 @@ impl TaskListCommand {
         }
 
         if let Some(day) = self.due_before {
-            let before = day.format("%Y%m%dT000000").to_string();
+            let before = day.strftime("%Y%m%dT000000").to_string();
 
             if !task.due_key().is_some_and(|due| due < before) {
                 return false;
@@ -145,17 +126,6 @@ pub(crate) fn sort_key(task: &Task) -> (bool, bool, Option<String>) {
     (!task.is_open(), due.is_none(), due)
 }
 
-/// The per-column colors a task listing renders with.
-#[derive(Clone, Copy, Debug)]
-struct TaskColors {
-    id: Color,
-    summary: Color,
-    due: Color,
-    status: Color,
-    priority: Color,
-    categories: Color,
-}
-
 /// One listed task, with the short id the listing addresses it by.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -167,66 +137,38 @@ pub struct TaskListRow {
     pub task: Task,
 }
 
-/// The rendered task listing.
+/// The task listing.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskListOutput {
-    #[serde(skip)]
-    pub style: TableStyle,
-    #[serde(skip)]
-    pub arrangement: ContentArrangement,
-    #[serde(skip)]
-    pub max_width: Option<u16>,
-    #[serde(skip)]
-    colors: TaskColors,
     /// The tasks, open first, then by due date.
     pub tasks: Vec<TaskListRow>,
 }
 
 impl fmt::Display for TaskListOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut table = Table::new();
+        let mut columns =
+            Columns::new(["ID", "DUE", "STATUS", "PRIORITY", "CATEGORIES", "SUMMARY"]);
 
-        table
-            .load_style(self.style)
-            .set_content_arrangement(self.arrangement.clone())
-            .set_header(Row::from(vec![
-                Cell::new("ID"),
-                Cell::new("SUMMARY"),
-                Cell::new("DUE"),
-                Cell::new("STATUS"),
-                Cell::new("PRIORITY"),
-                Cell::new("CATEGORIES"),
-            ]))
-            .add_rows(self.tasks.iter().map(|row| {
-                let task = &row.task;
-                let priority = task
-                    .priority
-                    .filter(|priority| *priority > 0)
-                    .map(|priority| priority.to_string())
-                    .unwrap_or_default();
+        for row in &self.tasks {
+            let task = &row.task;
+            let priority = task
+                .priority
+                .filter(|priority| *priority > 0)
+                .map(|priority| priority.to_string())
+                .unwrap_or_default();
 
-                let mut cells = Row::new();
-                cells.max_height(1);
-                cells.add_cell(Cell::new(&row.short_id).fg(self.colors.id));
-                cells.add_cell(Cell::new(task.table_summary()).fg(self.colors.summary));
-                cells.add_cell(
-                    Cell::new(task.due.as_deref().unwrap_or_default()).fg(self.colors.due),
-                );
-                cells.add_cell(
-                    Cell::new(task.status.as_deref().unwrap_or_default()).fg(self.colors.status),
-                );
-                cells.add_cell(Cell::new(priority).fg(self.colors.priority));
-                cells.add_cell(Cell::new(task.categories.join(", ")).fg(self.colors.categories));
-                cells
-            }));
-
-        if let Some(width) = self.max_width {
-            table.set_width(width);
+            columns.push([
+                row.short_id.clone(),
+                task.due.clone().unwrap_or_default(),
+                task.status.clone().unwrap_or_default(),
+                priority,
+                text(&task.categories.join(",")).into_owned(),
+                text(&task.table_summary()).into_owned(),
+            ]);
         }
 
-        writeln!(f)?;
-        writeln!(f, "{table}")
+        write!(f, "{columns}")
     }
 }
 

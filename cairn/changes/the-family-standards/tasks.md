@@ -17,24 +17,24 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 
 ## 1. the-wizard-leaves
 
-- [ ] src/wizard/ removed, with `configure`, its `wizard` alias and the `wizard` cargo feature
-- [ ] src/cli.rs: both `offer_configuration` and `load_config`'s prompt removed, a bare `unfog` printing the help
-- [ ] src/config.rs: `AccountConfig::render`, `is_default`, every `Serialize` derive and `skip_serializing_if` of a configuration type removed
-- [ ] io-pim-discovery removed; `caldav.discover` removed, src/caldav/client.rs on calendula's two routes (`server` probing .well-known/caldav, `home`)
-- [ ] src/json_schema.rs: `unfog-configure` removed
-- [ ] spec/config.md and spec/commands.md: the wizard sentences removed
+- [x] src/wizard/ removed, with `configure`, its `wizard` alias and the `wizard` cargo feature
+- [x] src/cli.rs: both `offer_configuration` and `load_config`'s prompt removed, a bare `unfog` printing the help
+- [x] src/config.rs: `AccountConfig::render`, `is_default`, every `Serialize` derive and `skip_serializing_if` of a configuration type removed
+- [x] io-pim-discovery removed; `caldav.discover` removed, src/caldav/client.rs on calendula's two routes (`server` probing .well-known/caldav, `home`)
+- [x] src/json_schema.rs: `unfog-configure` removed
+- [x] spec/config.md and spec/commands.md: the wizard sentences removed
 
 ## 2. published-dependencies
 
-- [ ] Cargo.toml: the targets of the proposal's table, `[patch.crates-io]` removed, Cargo.lock regenerated
-- [ ] pimalaya-cli: `table` to `columns`, `fields` and `listing` (10 files), `printer::Message` to typed receipts (src/caldav/create.rs, delete.rs, src/vdir/create.rs, delete.rs, rename.rs), the commands imported at their defining modules, the test printers given `event` and `out_bytes`
-- [ ] pimalaya-config: `TomlConfig` with `sample_url` and `accounts`, `Config::load` and `take_account` at their seven call sites (src/cli.rs, src/scope.rs, src/account/check.rs, src/caldav/client.rs, src/vdir/client.rs, src/pimdir/backend.rs)
-- [ ] `table.*`, `account.list.*` and every `*-color` key removed from src/config.rs, crossterm removed
-- [ ] pimalaya-stream 0.4.1 (`Tls`), io-webdav 0.14.0 (`CaldavItemListOk`), io-http 0.9, io-vdir 0.3, ical-rs 0.7.3, mime-rs 0.2.1 with `SimdCpu::install_detected` in `main`
-- [ ] jiff 1: the 13 zone conversions; chrono's two uses (src/shared/ical.rs, src/shared/task/list.rs) on jiff, chrono removed
-- [ ] io-pimdir 1.0.0: `stage` on `enqueue_with_body`, `PimdirAction`'s `resolves` and `if_match`, `calendar.component.vtodo` for `x-vtodo`, the tests' `for_source` and `PimdirPlacement.server_object_id`
-- [ ] A store of a draft refused `store-version`, test writing `store_meta` through SQLite as calendula's `a_store_calendula_cannot_open_carries_its_code`; `store-newer`, `store-stale`, `store-older` gone from src/error.rs and the specs
-- [ ] `cargo fmt`, `cargo test --all-features`, `cargo clippy --all-targets -- -D warnings` green; the log names every forced behaviour change
+- [x] Cargo.toml: the targets of the proposal's table, `[patch.crates-io]` removed, Cargo.lock regenerated
+- [x] pimalaya-cli: `table` to `columns`, `fields` and `listing` (10 files), `printer::Message` to typed receipts (src/caldav/create.rs, delete.rs, src/vdir/create.rs, delete.rs, rename.rs), the commands imported at their defining modules, the test printers given `event` and `out_bytes`
+- [x] pimalaya-config: `TomlConfig` with `sample_url` and `accounts`, `Config::load` and `take_account` at their seven call sites (src/cli.rs, src/scope.rs, src/account/check.rs, src/caldav/client.rs, src/vdir/client.rs, src/pimdir/backend.rs)
+- [x] `table.*`, `account.list.*` and every `*-color` key removed from src/config.rs, crossterm removed
+- [x] pimalaya-stream 0.4.1 (`Tls`), io-webdav 0.14.0 (`CaldavItemListOk`), io-http 0.9, io-vdir 0.3, ical-rs 0.7.3, mime-rs 0.2.1 with `SimdCpu::install_detected` in `main`
+- [x] jiff 1: the 13 zone conversions; chrono's two uses (src/shared/ical.rs, src/shared/task/list.rs) on jiff, chrono removed
+- [x] io-pimdir 1.0.0: `stage` on `enqueue_with_body`, `PimdirAction`'s `resolves` and `if_match`, `calendar.component.vtodo` for `x-vtodo`, the tests' `for_source` and `PimdirPlacement.server_object_id`
+- [x] A store of a draft refused `store-version`, test writing `store_meta` through SQLite as calendula's `a_store_calendula_cannot_open_carries_its_code`; `store-newer`, `store-stale`, `store-older` gone from src/error.rs and the specs
+- [x] `cargo fmt`, `cargo test --all-features`, `cargo clippy --all-targets -- -D warnings` green; the log names every forced behaviour change
 
 ## 3. time-entries-are-events
 

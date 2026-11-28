@@ -9,7 +9,7 @@
 //! lives in `pimalaya_cli::error`; only the vocabulary is unfog's.
 
 #[cfg(feature = "pimdir")]
-use io_pimdir::client::PimdirError;
+use io_pimdir::{client::PimdirError, sql::FORMAT_VERSION, version::PimdirFormatRefusal};
 #[cfg(feature = "pimdir")]
 use pimalaya_cli::error::CodedError;
 use schemars::JsonSchema;
@@ -31,9 +31,10 @@ pub enum ErrorCode {
     #[cfg(feature = "pimdir")]
     PreconditionFailed,
     /// A failure of the pimdir store, under the code io-pimdir gives it
-    /// (`PimdirError::code()`): `store-newer` (upgrade unfog),
-    /// `store-stale` or `store-not-current` (run or upgrade the store's
-    /// sync engine), `store-uncreated`, `store-foreign` (another program's
+    /// (`PimdirError::code()`): `store-version` (a store of another
+    /// format: sync a draft's with its engine and set it aside, upgrade
+    /// unfog for a later one), `store-not-current` (run the store's sync
+    /// engine), `store-uncreated`, `store-foreign` (another program's
     /// database), `store-busy`, `item-duplicate` (the store holds that
     /// `UID`, live or queued), `unsupported`, and the others io-pimdir
     /// documents.
@@ -44,7 +45,21 @@ pub enum ErrorCode {
 
 /// A failure of the pimdir store as unfog reports it: the store's own
 /// message, carrying its code under `--json`.
+///
+/// A store of another format version is worded by io-pimdir's
+/// [`PimdirFormatRefusal`], naming unfog, the one wording of the family,
+/// which says what to run or upgrade and never to delete the store.
 #[cfg(feature = "pimdir")]
 pub fn pimdir(err: PimdirError) -> anyhow::Error {
-    CodedError::new(ErrorCode::Pimdir(err.code()), err.to_string()).into()
+    let message = match &err {
+        PimdirError::Version { found } => PimdirFormatRefusal {
+            found: found.as_deref(),
+            own: FORMAT_VERSION,
+            program: "unfog",
+        }
+        .to_string(),
+        err => err.to_string(),
+    };
+
+    CodedError::new(ErrorCode::Pimdir(err.code()), message).into()
 }

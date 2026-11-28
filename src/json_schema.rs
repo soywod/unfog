@@ -12,12 +12,13 @@
 //! their command modules, so the registry stays coherent under any
 //! feature combination, none included.
 //!
-//! [`JsonSchemaCommand`]: pimalaya_cli::clap::commands::JsonSchemaCommand
+//! [`JsonSchemaCommand`]: pimalaya_cli::clap::commands::json_schema::JsonSchemaCommand
 
-use std::collections::BTreeMap;
-
-use pimalaya_cli::{clap::commands::JsonSchemaRegistry, error::ErrorReport};
-use schemars::schema_for;
+use pimalaya_cli::{
+    account::{AccountCheckOutput, AccountListOutput},
+    clap::commands::json_schema::JsonSchemaRegistry,
+    error::ErrorReport,
+};
 
 use crate::error::ErrorCode;
 
@@ -26,14 +27,11 @@ use crate::error::ErrorCode;
 /// Each value describes the type the command hands to the printer, and
 /// `unfog-error` the failure object every command prints instead.
 pub fn registry() -> JsonSchemaRegistry {
-    let mut schemas = BTreeMap::new();
+    let mut registry = JsonSchemaRegistry::new("unfog", env!("CARGO_PKG_VERSION"));
 
     macro_rules! insert {
         ($key:expr, $ty:ty) => {
-            schemas.insert(
-                $key.to_string(),
-                serde_json::to_value(schema_for!($ty)).unwrap(),
-            );
+            registry.insert::<$ty>($key);
         };
     }
 
@@ -48,14 +46,8 @@ pub fn registry() -> JsonSchemaRegistry {
     insert!("unfog-task-status", crate::time::track::StatusOutput);
     insert!("unfog-worktime", crate::time::worktime::WorktimeOutput);
     insert!("unfog-migrate", crate::time::migrate::TimeMigrateOutput);
-    insert!(
-        "unfog-account-list",
-        crate::account::list::AccountListOutput
-    );
-    insert!(
-        "unfog-account-check",
-        crate::account::check::AccountCheckOutput
-    );
+    insert!("unfog-account-list", AccountListOutput);
+    insert!("unfog-account-check", AccountCheckOutput<ErrorCode>);
     insert!(
         "unfog-tasklist-list",
         crate::shared::tasklist::list::TasklistListOutput
@@ -89,12 +81,6 @@ pub fn registry() -> JsonSchemaRegistry {
     );
     insert!("unfog-import", crate::import::ImportOutput);
 
-    #[cfg(all(
-        feature = "wizard",
-        any(feature = "caldav", feature = "vdir", feature = "pimdir")
-    ))]
-    insert!("unfog-configure", crate::wizard::configure::ConfigureOutput);
-
     #[cfg(feature = "caldav")]
     insert!(
         "unfog-caldav-discover",
@@ -121,11 +107,7 @@ pub fn registry() -> JsonSchemaRegistry {
 
     insert!("unfog-error", ErrorReport<ErrorCode>);
 
-    JsonSchemaRegistry {
-        bin: "unfog",
-        version: env!("CARGO_PKG_VERSION"),
-        schemas,
-    }
+    registry
 }
 
 #[cfg(test)]
@@ -134,6 +116,6 @@ mod tests {
 
     #[test]
     fn every_payload_is_an_object() {
-        assert_eq!(registry().non_object_roots(), Vec::<&str>::new());
+        assert_eq!(registry().non_object_roots(), Vec::<String>::new());
     }
 }

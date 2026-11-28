@@ -22,7 +22,7 @@ use io_webdav::{
     rfc4791::{calendar::CaldavCalendar, item::CaldavItemEntry},
     rfc4918::send::WebdavSendError,
 };
-use log::debug;
+use log::{debug, warn};
 use pimalaya_config::secret::SecretResolver;
 
 use crate::{
@@ -110,13 +110,24 @@ impl CaldavBackend {
     /// The kind narrows the query server-side rather than locally.
     pub fn list_items(&mut self, tasklist_id: &str, query: TaskItemQuery) -> Result<Vec<TaskItem>> {
         let filter = comp_filter(&query);
-        let entries = self.client.list_items(tasklist_id, &filter)?;
+        let listed = self.client.list_items(tasklist_id, &filter)?;
 
-        let items = entries
+        if listed.truncated {
+            warn!("the server truncated the listing of tasklist {tasklist_id}");
+        }
+
+        for entry in &listed.unreadable {
+            warn!(
+                "the server sent no data for item {} of tasklist {tasklist_id}",
+                entry.id
+            );
+        }
+
+        let items = listed
+            .items
             .into_iter()
             .map(|entry| item_from(tasklist_id, entry))
             .collect();
-
         Ok(paginate(items, query.page, query.page_size))
     }
 

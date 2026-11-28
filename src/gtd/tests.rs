@@ -18,7 +18,7 @@ fn at() -> Timestamp {
 /// The `uid`s of a view over a scope.
 fn listed(scope: &mut Scope, kind: GtdView, filter: &[&str]) -> Vec<String> {
     let filter: Vec<String> = filter.iter().map(|value| value.to_string()).collect();
-    let output = view(scope, kind, &filter, None).unwrap();
+    let output = view(scope, kind, &filter).unwrap();
     uids(&serde_json::to_value(output).unwrap(), "tasks", "uid")
 }
 
@@ -225,8 +225,7 @@ mod vdir {
         let now: Timestamp = "2026-10-08T08:00:00Z".parse().unwrap();
 
         let output =
-            crate::gtd::view::view_at(&mut scope(&config), GtdView::Waiting, &[], None, now)
-                .unwrap();
+            crate::gtd::view::view_at(&mut scope(&config), GtdView::Waiting, &[], now).unwrap();
         let rows: Vec<(String, Vec<String>, Option<i64>)> = output
             .tasks
             .iter()
@@ -470,7 +469,7 @@ mod vdir {
         let body = stored(&dir, "tasks", "inbox-1").unwrap();
         assert!(body.contains("PRIORITY:2\r\n"), "{body}");
 
-        let output = view(&mut scope(&config), GtdView::Next, &[], None).unwrap();
+        let output = view(&mut scope(&config), GtdView::Next, &[]).unwrap();
         let rendered = output.to_string();
         assert!(rendered.contains("PRIORITY"), "{rendered}");
 
@@ -608,7 +607,7 @@ mod pimdir {
         expected.sort();
         assert_eq!(listed(&mut scope(&config), GtdView::Inbox, &[]), expected);
 
-        let inbox = view(&mut scope(&config), GtdView::Inbox, &[], None).unwrap();
+        let inbox = view(&mut scope(&config), GtdView::Inbox, &[]).unwrap();
         assert!(inbox.to_string().contains("Call Bob (queued)"), "{inbox}");
         let inbox = serde_json::to_value(inbox).unwrap();
         let rows = inbox["tasks"].as_array().unwrap();
@@ -650,7 +649,9 @@ mod pimdir {
     /// capture into it is refused before it is queued.
     #[test]
     fn a_calendar_refusing_tasks_is_no_tasklist() {
-        use io_pimdir::capability::{CALENDAR, PimdirCapability, PimdirSupport, X_VTODO};
+        use io_pimdir::capability::{
+            CALENDAR, CALENDAR_COMPONENT_VTODO, PimdirCapability, PimdirSupport,
+        };
 
         let dir = tempfile::tempdir().unwrap();
         let account = pimdir_account(dir.path(), &["cal", "events"], &gtd_fixture());
@@ -679,7 +680,7 @@ mod pimdir {
             .collect();
         declared.push(PimdirCapability {
             collection: Some("events".into()),
-            name: X_VTODO.into(),
+            name: CALENDAR_COMPONENT_VTODO.into(),
             support: PimdirSupport::None,
             detail: Some("VEVENT only".into()),
         });
@@ -697,7 +698,10 @@ mod pimdir {
         assert_eq!(ids, ["cal"]);
 
         let err = capture(client, Some("events".into()), "Call Bob").unwrap_err();
-        assert!(format!("{err:#}").contains("x-vtodo"), "{err:#}");
+        assert!(
+            format!("{err:#}").contains(CALENDAR_COMPONENT_VTODO),
+            "{err:#}"
+        );
     }
 
     /// The review names the waiting tasks whose mail got a reply.
@@ -732,7 +736,8 @@ mod pimdir {
 
         let mut store = io_pimdir::client::PimdirStore::open(dir.path())
             .unwrap()
-            .for_source("imap");
+            .for_source("imap")
+            .unwrap();
         store.ensure_collection("INBOX", "message/rfc822").unwrap();
         store
             .write(vec![PimdirWriteOp::UpsertPlacement(PimdirPlacement {
@@ -750,6 +755,7 @@ mod pimdir {
                 })),
                 flags: PimdirFlags::default(),
                 status: PimdirStatus::Clean,
+                server_object_id: None,
                 conflict_revision: None,
                 conflict_object: None,
                 base: Some(PimdirBase {
@@ -809,7 +815,7 @@ mod pimdir {
             .execute_at(&mut Kept::default(), scope(&config), at())
             .unwrap();
 
-        let output = view(&mut scope(&config), GtdView::Next, &[], None).unwrap();
+        let output = view(&mut scope(&config), GtdView::Next, &[]).unwrap();
         let rows: Vec<(String, String)> = output
             .tasks
             .iter()
@@ -834,7 +840,7 @@ mod pimdir {
         drop(reader);
 
         drain(dir.path());
-        let output = view(&mut scope(&config), GtdView::Next, &[], None).unwrap();
+        let output = view(&mut scope(&config), GtdView::Next, &[]).unwrap();
         let tasklists: Vec<&str> = output
             .tasks
             .iter()
@@ -1006,7 +1012,7 @@ mod moves {
         );
 
         drain(root);
-        let output = view(&mut scope(&config), GtdView::Next, &[], None).unwrap();
+        let output = view(&mut scope(&config), GtdView::Next, &[]).unwrap();
         let rows: Vec<(&str, &str)> = output
             .tasks
             .iter()
@@ -1103,7 +1109,7 @@ mod cli {
         let mut printer = Kept::default();
         cli.command.unwrap().execute(
             &mut printer,
-            &cli.config_paths,
+            &cli.config.paths,
             cli.account.name.as_deref(),
             cli.backend,
         )?;
@@ -1244,7 +1250,7 @@ mod rules {
             .unwrap()
             .execute(
                 &mut printer,
-                &cli.config_paths,
+                &cli.config.paths,
                 cli.account.name.as_deref(),
                 cli.backend,
             )
@@ -1399,7 +1405,7 @@ mod low {
         let mut printer = Kept::default();
         cli.command.unwrap().execute(
             &mut printer,
-            &cli.config_paths,
+            &cli.config.paths,
             cli.account.name.as_deref(),
             cli.backend,
         )?;

@@ -700,13 +700,15 @@ impl Trigger {
                  as 1d"
             ),
             Moment::Floating(civil) => TimeZone::system()
-                .to_ambiguous_zoned(civil)
+                .to_ambiguous_zoned_datetime(civil)
                 .compatible()?
                 .timestamp(),
-            Moment::Utc(civil) => civil.to_zoned(TimeZone::UTC)?.timestamp(),
-            Moment::Zoned(zone, civil) => {
-                zone.tz.to_ambiguous_zoned(civil).compatible()?.timestamp()
-            }
+            Moment::Utc(civil) => civil.to_zoned_datetime(TimeZone::UTC)?.timestamp(),
+            Moment::Zoned(zone, civil) => zone
+                .tz
+                .to_ambiguous_zoned_datetime(civil)
+                .compatible()?
+                .timestamp(),
         };
 
         Ok(Self::At(instant.strftime("%Y%m%dT%H%M%SZ").to_string()))
@@ -922,13 +924,15 @@ impl Moment {
     /// as UTC.
     fn anchor(&self) -> i64 {
         let instant = match self {
-            Self::Date(date) => date.to_zoned(TimeZone::UTC).map(|at| at.timestamp()),
-            Self::Floating(civil) | Self::Utc(civil) => {
-                civil.to_zoned(TimeZone::UTC).map(|at| at.timestamp())
-            }
+            Self::Date(date) => date
+                .to_zoned_datetime(TimeZone::UTC)
+                .map(|at| at.timestamp()),
+            Self::Floating(civil) | Self::Utc(civil) => civil
+                .to_zoned_datetime(TimeZone::UTC)
+                .map(|at| at.timestamp()),
             Self::Zoned(zone, civil) => zone
                 .tz
-                .to_ambiguous_zoned(*civil)
+                .to_ambiguous_zoned_datetime(*civil)
                 .compatible()
                 .map(|at| at.timestamp()),
         };

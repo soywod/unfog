@@ -335,7 +335,7 @@ pub fn instant(prop: &IcalProp<'_>) -> Option<Timestamp> {
             .unwrap_or_else(TimeZone::system),
     };
 
-    zone.to_ambiguous_zoned(civil)
+    zone.to_ambiguous_zoned_datetime(civil)
         .compatible()
         .ok()
         .map(|zoned| zoned.timestamp())

@@ -367,7 +367,7 @@ impl TimeEntryRow {
 pub fn local(instant: &str) -> String {
     match instant.parse::<Timestamp>() {
         Ok(at) => at
-            .to_zoned(TimeZone::system())
+            .to_zoned_datetime(TimeZone::system())
             .strftime("%Y-%m-%d %H:%M")
             .to_string(),
         Err(_) => instant.to_owned(),

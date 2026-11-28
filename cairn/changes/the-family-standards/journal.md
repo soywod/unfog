@@ -1,3 +1,8 @@
+---
+cairn: change
+change: the-family-standards
+---
+
 # Journal of the night run, 2026-11-29
 
 Owner's grant: unsigned local commits on master, no push, no tag, no publish, no live run. Defaults taken where the plan leaves a choice, one line each.
@@ -10,3 +15,8 @@ Owner's grant: unsigned local commits on master, no push, no tag, no publish, no
 
 - 00:00 D7 details taken as written in the proposal: the stop carries the whole span, a closed start is swept once both are live.
 - 00:00 `import` kept in scope.
+- 00:25 step 2: a CalDAV listing the server truncated, or whose items came without data, is logged as a warning (io-webdav 0.14 reports both); step 5 turns them into item errors.
+- 00:25 step 2: a pimdir `task delete` now names the body it read (`Remove.if_match`, new in io-pimdir 1.0), so the owner parks a delete of a task a sync changed since, as calendula's `event delete` does.
+- 00:25 step 2: io-pimdir 1.0 refuses a store file other users can read as `store-exposed` before reading it; `a_store_failing_to_open_carries_its_code` now writes its garbage database 0600 in a 0700 directory to reach the `sql` refusal it tests.
+- 00:25 step 2: the build with no backend (`--no-default-features --features rustls-ring`) fails clippy -D warnings on 21 unread arguments and stand-ins, left for step 10 (every-feature-set-builds-clean) as calendula left its own.
+- 00:25 steps 1 and 2 land as one commit with two log entries: neither builds without the other, and the tree at 116ec9f built neither. Each step logs under its own id, its proposal being the umbrella's step section, rather than a change folder of its own.

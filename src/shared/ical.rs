@@ -15,7 +15,6 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use chrono::Utc;
 use ical::{
     component::{IcalComponent, IcalComponentKind, IcalComponentName},
     ical::Ical,
@@ -24,6 +23,7 @@ use ical::{
     value::{IcalValue, datetime::IcalDateTime, text::IcalText},
     version::IcalVersion,
 };
+use jiff::Timestamp;
 
 use crate::shared::uuid::uuid_v4;
 
@@ -128,7 +128,7 @@ pub fn holds_kind(contents: &[u8], kind: IcalComponentKind) -> bool {
 /// invent a `UID`: a backend may key the item on it, and an editor
 /// handed an empty file mints none.
 pub fn blank_task() -> Result<Vec<u8>> {
-    let now = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+    let now = Timestamp::now().strftime("%Y%m%dT%H%M%SZ").to_string();
 
     let vtodo = IcalComponent {
         name: IcalComponentName::Kind(IcalComponentKind::VTodo),

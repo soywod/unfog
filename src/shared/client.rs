@@ -19,7 +19,6 @@ use std::convert::Infallible;
 use anyhow::{Result, bail};
 use ical::component::IcalComponentKind;
 use log::debug;
-use pimalaya_cli::printer::Printer;
 
 use crate::{
     account::context::Account,
@@ -132,12 +131,11 @@ impl TaskClient {
     /// Resolves the account a shared command runs against, and selects
     /// the backend serving it.
     pub fn resolve(
-        printer: &mut impl Printer,
         config_paths: &[PathBuf],
         account_name: Option<&str>,
         backend: Backend,
     ) -> Result<Self> {
-        let (config, account_config) = resolve_account(printer, config_paths, account_name)?;
+        let (config, account_config) = resolve_account(config_paths, account_name)?;
 
         Self::new(config, account_config, backend)
     }

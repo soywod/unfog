@@ -8,8 +8,7 @@ use std::fmt;
 use anyhow::Result;
 use clap::Parser;
 use io_vdir::collection::VdirCollection;
-use pimalaya_cli::printer::Printer;
-use pimalaya_cli::table::{Cell, Color, Row, Table, TableStyle};
+use pimalaya_cli::{columns::Columns, printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -27,27 +26,15 @@ pub struct VdirCollectionListCommand;
 impl VdirCollectionListCommand {
     pub fn execute(self, printer: &mut impl Printer, client: VdirClient) -> Result<()> {
         let collections = client.list_collections()?;
-
-        let table = VdirCollectionListOutput {
-            style: client.account.table_style(),
-            name_color: client.account.tasklists_list_table_name_color(),
-            rows: collections.into_iter().map(CollectionRow::from).collect(),
-        };
-
-        printer.out(table)
+        let rows = collections.into_iter().map(CollectionRow::from).collect();
+        printer.out(VdirCollectionListOutput { rows })
     }
 }
 
-/// The rendered vdir collection listing.
+/// The vdir collection listing.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VdirCollectionListOutput {
-    /// The table style the account renders with.
-    #[serde(skip)]
-    pub style: TableStyle,
-    /// The color the name column is drawn in.
-    #[serde(skip)]
-    pub name_color: Color,
     /// One row per collection directory.
     #[serde(rename = "collections")]
     pub rows: Vec<CollectionRow>,
@@ -55,30 +42,17 @@ pub struct VdirCollectionListOutput {
 
 impl fmt::Display for VdirCollectionListOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut table = Table::new();
+        let mut columns = Columns::new(["ID", "PATH", "NAME"]);
 
-        table
-            .load_style(self.style)
-            .set_header(Row::from([
-                Cell::new("ID"),
-                Cell::new("NAME"),
-                Cell::new("PATH"),
-            ]))
-            .add_rows(self.rows.iter().map(|c| {
-                let mut row = Row::new();
-                row.max_height(1)
-                    .add_cell(Cell::new(&c.id))
-                    .add_cell(
-                        Cell::new(c.display_name.as_deref().unwrap_or("")).fg(self.name_color),
-                    )
-                    .add_cell(Cell::new(&c.path));
-                row
-            }));
+        for row in &self.rows {
+            columns.push([
+                text(&row.id).into_owned(),
+                text(&row.path).into_owned(),
+                text(row.display_name.as_deref().unwrap_or_default()).into_owned(),
+            ]);
+        }
 
-        writeln!(f)?;
-        write!(f, "{table}")?;
-        writeln!(f)?;
-        Ok(())
+        write!(f, "{columns}")
     }
 }
 

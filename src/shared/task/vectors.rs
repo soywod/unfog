@@ -124,7 +124,7 @@ fn unfog_writes_as_pimdir_writer_vectors_say() {
     let now = vectors["now"].as_str().unwrap();
     let now = DateTime::strptime("%Y%m%dT%H%M%S", now.trim_end_matches('Z'))
         .unwrap()
-        .to_zoned(TimeZone::UTC)
+        .to_zoned_datetime(TimeZone::UTC)
         .unwrap()
         .timestamp();
 

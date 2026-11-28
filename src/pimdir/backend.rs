@@ -44,7 +44,7 @@ use io_pimdir::{
     },
 };
 use log::warn;
-use pimalaya_cli::{error::CodedError, printer::Printer};
+use pimalaya_cli::error::CodedError;
 use pimalaya_config::toml::TomlConfig;
 
 use crate::{
@@ -91,15 +91,9 @@ impl PimdirBackend {
     /// the store.
     ///
     /// Bails when the account carries no `[pimdir]` block.
-    pub fn build(
-        printer: &mut impl Printer,
-        config_paths: &[PathBuf],
-        account_name: Option<&str>,
-    ) -> Result<Self> {
-        let mut config = load_config(printer, config_paths)?;
-        let (name, mut account_config) = config
-            .take_account(account_name)?
-            .ok_or_else(|| anyhow!("Cannot find account"))?;
+    pub fn build(config_paths: &[PathBuf], account_name: Option<&str>) -> Result<Self> {
+        let mut config = load_config(config_paths)?;
+        let (name, mut account_config) = config.take_account(account_name)?;
 
         let pimdir_config = account_config
             .pimdir
@@ -113,7 +107,7 @@ impl PimdirBackend {
     ///
     /// Those declaring `text/calendar`, plus the kind-less ones a sync
     /// created before any consumer declared a kind, but a calendar a
-    /// source states refuses VTODO (`x-vtodo` `none`, pimdir STORAGE
+    /// source states refuses VTODO (`calendar.component.vtodo` `none`, pimdir STORAGE
     /// §15.6), which stays reachable as a `time.collection`.
     pub fn list_tasklists(&mut self) -> Result<Vec<Tasklist>> {
         let mut collections = Vec::new();
@@ -445,6 +439,7 @@ impl PimdirBackend {
             seq,
             object,
             if_match: read,
+            resolves: None,
         })?;
 
         Ok(())
@@ -462,8 +457,12 @@ impl PimdirBackend {
         self.known_collection(tasklist_id)?;
 
         let stored = self.item(tasklist_id, item_id)?;
-        check_version(&stored, tasklist_id, item_id, if_match)?;
-        let action = PimdirAction::Remove { seq: stored.seq };
+        let read = check_version(&stored, tasklist_id, item_id, if_match)?;
+        let action = PimdirAction::Remove {
+            seq: stored.seq,
+            if_match: read,
+            resolves: None,
+        };
         enqueue(&mut self.client.producer()?, tasklist_id, &action)
     }
 
@@ -774,7 +773,7 @@ impl PimdirBackend {
         let enqueued = self
             .client
             .producer()?
-            .enqueue_with_body_checked(tasklist_id, contents, action)
+            .enqueue_with_body(tasklist_id, contents, action)
             .map_err(staging_error)?;
 
         for partial in &enqueued.partial {
@@ -1099,11 +1098,45 @@ mod tests {
         let absent = PimdirBackend::new(config()).err().unwrap();
         assert_eq!(code_of(&absent), Some(ErrorCode::Pimdir("store-uncreated")));
 
-        std::fs::write(dir.path().join("pimdir.db"), "not a database").unwrap();
+        let db = dir.path().join("pimdir.db");
+        std::fs::write(&db, "not a database").unwrap();
+        let mode = |mode| std::os::unix::fs::PermissionsExt::from_mode(mode);
+        std::fs::set_permissions(dir.path(), mode(0o700)).unwrap();
+        std::fs::set_permissions(&db, mode(0o600)).unwrap();
         let broken = PimdirBackend::new(config()).err().unwrap();
         assert_eq!(code_of(&broken), Some(ErrorCode::Pimdir("sql")));
         let message = format!("{broken:#}");
         assert!(message.contains("deleting it would lose"), "{message}");
+    }
+
+    /// A store a draft of pimdir wrote, every store an io-pimdir 0.x
+    /// release made, is refused as `store-version`, never migrated, the
+    /// message naming unfog and the way out rather than a deletion.
+    #[test]
+    fn a_store_of_a_draft_is_refused_as_another_version() {
+        let dir = tempfile::tempdir().unwrap();
+        drop(io_pimdir::client::PimdirStore::open(dir.path()).unwrap());
+
+        let db = rusqlite::Connection::open(dir.path().join("pimdir.db")).unwrap();
+        db.execute_batch("PRAGMA ignore_check_constraints = ON;")
+            .unwrap();
+        db.execute_batch("UPDATE store_meta SET format_version = 'storage-draft-17'")
+            .unwrap();
+        drop(db);
+
+        let err = PimdirBackend::new(PimdirConfig {
+            root: dir.path().to_path_buf(),
+            account: None,
+        })
+        .err()
+        .unwrap();
+        assert_eq!(code_of(&err), Some(ErrorCode::Pimdir("store-version")));
+
+        let message = format!("{err:#}");
+        assert!(message.contains("unfog"), "{message}");
+        assert!(message.contains("storage-draft-17"), "{message}");
+        assert!(message.contains("never migrated"), "{message}");
+        assert!(message.contains("move its directory aside"), "{message}");
     }
 
     /// A database another program wrote, here one declaring tables at
@@ -1227,7 +1260,8 @@ mod tests {
 
         let mut owner = io_pimdir::client::PimdirStore::open(dir.path())
             .unwrap()
-            .for_source("caldav");
+            .for_source("caldav")
+            .unwrap();
         owner.drain().unwrap();
         drop(owner);
 
@@ -1324,7 +1358,8 @@ mod tests {
         let (dir, mut backend, _) = store(&[TASK]);
         let mut owner = io_pimdir::client::PimdirStore::open(dir.path())
             .unwrap()
-            .for_source("caldav");
+            .for_source("caldav")
+            .unwrap();
         let declaration: Vec<_> = CALENDAR
             .iter()
             .map(|name| PimdirCapability {
@@ -1408,7 +1443,8 @@ mod tests {
 
         let mut store = io_pimdir::client::PimdirStore::open(root)
             .unwrap()
-            .for_source("caldav");
+            .for_source("caldav")
+            .unwrap();
         let hash = store.hash(body.as_bytes());
         store
             .write(vec![
@@ -1429,6 +1465,7 @@ mod tests {
                     summary: None,
                     flags: PimdirFlags::default(),
                     status: PimdirStatus::Clean,
+                    server_object_id: None,
                     conflict_revision: None,
                     conflict_object: None,
                     base: Some(PimdirBase {

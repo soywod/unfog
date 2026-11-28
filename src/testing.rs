@@ -31,6 +31,14 @@ impl Printer for Kept {
         Ok(())
     }
 
+    fn event<T: fmt::Display + Serialize>(&mut self, _event: T) -> Result<()> {
+        Ok(())
+    }
+
+    fn out_bytes(&mut self, _bytes: pimalaya_cli::output::Bytes) -> Result<()> {
+        Ok(())
+    }
+
     fn is_json(&self) -> bool {
         true
     }
@@ -157,7 +165,8 @@ pub fn pimdir_account(root: &Path, collections: &[&str], bodies: &[String]) -> A
 pub fn drain(root: &Path) {
     let mut owner = io_pimdir::client::PimdirStore::open(root)
         .unwrap()
-        .for_source("caldav");
+        .for_source("caldav")
+        .unwrap();
     owner.drain().unwrap();
 }
 
@@ -201,7 +210,8 @@ pub fn unread(root: &Path, collection: &str, uid: &str) {
 
     let mut store = io_pimdir::client::PimdirStore::open(root)
         .unwrap()
-        .for_source("caldav");
+        .for_source("caldav")
+        .unwrap();
     store
         .write(vec![PimdirWriteOp::UpsertPlacement(PimdirPlacement {
             sort_key: Default::default(),
@@ -213,6 +223,7 @@ pub fn unread(root: &Path, collection: &str, uid: &str) {
             summary: None,
             flags: PimdirFlags::default(),
             status: PimdirStatus::Clean,
+            server_object_id: None,
             conflict_revision: None,
             conflict_object: None,
             base: Some(PimdirBase {

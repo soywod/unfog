@@ -6,28 +6,15 @@
 #   - $HOME/.config/unfog/config.toml
 #   - $HOME/.unfogrc
 #
-# Override with `unfog -c <PATH>` or `UNFOG_CONFIG=<PATH>`. Multiple paths can
-# be passed at once, separated by `:`; the first one is the base and the rest
-# are deep-merged on top of it.
+# Override with `unfog -c <PATH>`, once per file: the first one is the base and
+# the next ones are deep-merged on top of it.
 #
-# Run `unfog` with no command to launch the wizard. One question takes an email
-# address, a server URL or a local folder path; it discovers what it can, tests
-# the account, then prints a ready-to-save configuration on stdout.
-#
-# It writes nothing on its own: redirect it, or let it save the file when asked.
+# unfog never writes this file: start from this sample.
 # ================================================================================
 
 # --------------------------------------------------------------------------------
 # Global config
 # --------------------------------------------------------------------------------
-
-# https://docs.rs/comfy-table/latest/comfy_table/presets/index.html
-#table.preset = "││──╞═╪╡┆    ┬┴┌┐└┘"
-
-# https://docs.rs/comfy-table/latest/comfy_table/enum.ContentArrangement.html
-#table.arrangement = "dynamic"
-#table.arrangement = "dynamic-full-width"
-#table.arrangement = "disabled"
 
 # Tasklist id the `task` commands and `import` use when their `-l/--tasklist`
 # flag is omitted.
@@ -82,34 +69,6 @@
 #time.collection = "time"
 #time.account = "calendars"
 #time.directory = "~/.local/share/unfog/time"
-
-# --------------------------------------------------------------------------------
-# Table rendering: tasklist list
-# --------------------------------------------------------------------------------
-
-#tasklist.list.table.id-color = "red"
-#tasklist.list.table.name-color = "green"
-#tasklist.list.table.description-color = "reset"
-#tasklist.list.table.color-color = "reset"
-
-# --------------------------------------------------------------------------------
-# Table rendering: task list
-# --------------------------------------------------------------------------------
-
-#task.list.table.id-color = "red"
-#task.list.table.summary-color = "green"
-#task.list.table.due-color = "dark-yellow"
-#task.list.table.status-color = "reset"
-#task.list.table.priority-color = "reset"
-#task.list.table.categories-color = "blue"
-
-# --------------------------------------------------------------------------------
-# Table rendering: account list
-# --------------------------------------------------------------------------------
-
-#account.list.table.name-color = "green"
-#account.list.table.backends-color = "blue"
-#account.list.table.default-color = "reset"
 
 # --------------------------------------------------------------------------------
 # Accounts
@@ -175,23 +134,15 @@ vdir.home-dir = "~/.local/share/vdirsyncer/tasks"
 # the calendars whose component set refuses them, and `tasklist create` makes a
 # calendar holding VTODOs alone.
 #
-# The calendar home set is resolved from the first of these that is set, in
-# order of precedence:
+# The calendar home set is resolved from one of these, never both:
 #
-# 1. `caldav.home`: pre-resolved calendar home set URL; every discovery step is
-#    skipped. Fastest, least safe.
-# 2. `caldav.server`: principal + home-set discovery start from the given
-#    context root. Skips domain resolution. Takes a full URL, a bare domain or
-#    `domain:port`, a bare authority defaulting to `https`.
-# 3. `caldav.discover`: a bare domain resolved to a server URL at runtime
-#    through RFC 6764 SRV records and `.well-known`, then principal + home-set
-#    discovery. Convenient but adds DNS + HTTP round-trips on every run.
-#
-# The wizard records `server`: discovery already ran once, so pinning what it
-# found spares every later run those round-trips.
+# 1. `caldav.home`: the calendar home set URL; every discovery step is skipped.
+# 2. `caldav.server`: principal and home-set discovery start from the given
+#    context root, a bare `https` origin first probed at `.well-known/caldav`.
+#    Takes a full URL, a bare domain or `domain:port`, a bare authority
+#    defaulting to `https`.
 # --------------------------------------------------------------------------------
 
-#caldav.discover = "example.org"
 #caldav.server = "https://caldav.example.org/dav/calendars"
 #caldav.home = "https://caldav.example.org/dav/calendars/user/me/default"
 

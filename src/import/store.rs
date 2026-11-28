@@ -434,7 +434,7 @@ impl<'a> Cursor<'a> {
             nanos,
         )?;
 
-        Ok(civil.to_zoned(TimeZone::UTC)?.timestamp())
+        Ok(civil.to_zoned_datetime(TimeZone::UTC)?.timestamp())
     }
 
     /// `Nothing`, or `(Just <value>)`.

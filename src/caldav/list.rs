@@ -7,10 +7,7 @@ use std::fmt;
 
 use anyhow::Result;
 use clap::Parser;
-use pimalaya_cli::{
-    printer::Printer,
-    table::{Cell, Color, Row, Table, TableStyle},
-};
+use pimalaya_cli::{columns::Columns, printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -29,9 +26,6 @@ pub struct CaldavCalendarListCommand;
 
 impl CaldavCalendarListCommand {
     pub fn execute(self, printer: &mut impl Printer, mut client: CaldavClient) -> Result<()> {
-        let style = client.account.table_style();
-        let name_color = client.account.tasklists_list_table_name_color();
-
         let rows = client
             .list_calendars()?
             .into_iter()
@@ -46,11 +40,7 @@ impl CaldavCalendarListCommand {
             })
             .collect();
 
-        printer.out(CaldavCalendarListOutput {
-            style,
-            name_color,
-            rows,
-        })
+        printer.out(CaldavCalendarListOutput { rows })
     }
 }
 
@@ -58,12 +48,6 @@ impl CaldavCalendarListCommand {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CaldavCalendarListOutput {
-    /// The table style the account renders with.
-    #[serde(skip)]
-    pub style: TableStyle,
-    /// The color the name column is drawn in.
-    #[serde(skip)]
-    pub name_color: Color,
     /// One row per calendar collection.
     #[serde(rename = "calendars")]
     pub rows: Vec<CalendarRow>,
@@ -93,32 +77,18 @@ pub struct CalendarRow {
 
 impl fmt::Display for CaldavCalendarListOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut table = Table::new();
+        let mut columns = Columns::new(["ID", "COLOR", "COMPONENTS", "NAME", "DESCRIPTION"]);
 
-        table
-            .load_style(self.style)
-            .set_header(Row::from([
-                Cell::new("ID"),
-                Cell::new("NAME"),
-                Cell::new("DESCRIPTION"),
-                Cell::new("COLOR"),
-                Cell::new("COMPONENTS"),
-            ]))
-            .add_rows(self.rows.iter().map(|calendar| {
-                let mut row = Row::new();
-                row.max_height(1)
-                    .add_cell(Cell::new(&calendar.id))
-                    .add_cell(
-                        Cell::new(calendar.display_name.as_deref().unwrap_or(""))
-                            .fg(self.name_color),
-                    )
-                    .add_cell(Cell::new(calendar.description.as_deref().unwrap_or("")))
-                    .add_cell(Cell::new(calendar.color.as_deref().unwrap_or("")))
-                    .add_cell(Cell::new(calendar.components.join(", ")));
-                row
-            }));
+        for calendar in &self.rows {
+            columns.push([
+                text(&calendar.id).into_owned(),
+                text(calendar.color.as_deref().unwrap_or_default()).into_owned(),
+                text(&calendar.components.join(",")).into_owned(),
+                text(calendar.display_name.as_deref().unwrap_or_default()).into_owned(),
+                text(calendar.description.as_deref().unwrap_or_default()).into_owned(),
+            ]);
+        }
 
-        writeln!(f)?;
-        writeln!(f, "{table}")
+        write!(f, "{columns}")
     }
 }

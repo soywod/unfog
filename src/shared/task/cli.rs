@@ -60,17 +60,17 @@ impl TaskCommand {
         // account; every other verb finds its task across the scope.
         let cmd = match self {
             Self::List(cmd) => {
-                let client = TaskClient::resolve(printer, config_paths, account_name, backend)?;
+                let client = TaskClient::resolve(config_paths, account_name, backend)?;
                 return cmd.execute(printer, client);
             }
             Self::Create(cmd) => {
-                let client = TaskClient::resolve(printer, config_paths, account_name, backend)?;
+                let client = TaskClient::resolve(config_paths, account_name, backend)?;
                 return cmd.execute(printer, client);
             }
             cmd => cmd,
         };
 
-        let scope = Scope::resolve(printer, config_paths, account_name, backend)?;
+        let scope = Scope::resolve(config_paths, account_name, backend)?;
 
         match cmd {
             Self::Read(cmd) => cmd.execute(printer, scope),

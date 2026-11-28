@@ -8,10 +8,7 @@ use std::{collections::BTreeMap, fmt};
 use anyhow::{Result, bail};
 use clap::Parser;
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
-use pimalaya_cli::{
-    printer::Printer,
-    table::{Cell, Row, Table},
-};
+use pimalaya_cli::{columns::Columns, printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -160,7 +157,7 @@ impl WorktimeCommand {
 /// Reads a bound: a day at local midnight, or an RFC 3339 instant.
 fn bound(value: &str) -> Result<Timestamp> {
     if let Ok(day) = value.parse::<Date>() {
-        return Ok(day.to_zoned(TimeZone::system())?.timestamp());
+        return Ok(day.to_zoned_datetime(TimeZone::system())?.timestamp());
     }
 
     match value.parse::<Timestamp>() {
@@ -216,42 +213,31 @@ pub struct WorktimeOutput {
 
 impl fmt::Display for WorktimeOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut tasks = Table::new();
-        tasks
-            .set_header(Row::from(vec![
-                Cell::new("ID"),
-                Cell::new("SUMMARY"),
-                Cell::new("CATEGORIES"),
-                Cell::new("WORKTIME"),
-            ]))
-            .add_rows(self.tasks.iter().map(|task| {
-                Row::from(vec![
-                    Cell::new(&task.short_id),
-                    Cell::new(&task.summary),
-                    Cell::new(task.categories.join(", ")),
-                    Cell::new(duration(task.seconds)),
-                ])
-            }));
+        let mut tasks = Columns::new(["ID", "WORKTIME", "CATEGORIES", "SUMMARY"]);
 
-        writeln!(f)?;
-        writeln!(f, "{tasks}")?;
+        for task in &self.tasks {
+            tasks.push([
+                task.short_id.clone(),
+                duration(task.seconds),
+                text(&task.categories.join(",")).into_owned(),
+                text(&task.summary).into_owned(),
+            ]);
+        }
+
+        write!(f, "{tasks}")?;
 
         if !self.categories.is_empty() {
-            let mut categories = Table::new();
-            categories
-                .set_header(Row::from(vec![
-                    Cell::new("CATEGORY"),
-                    Cell::new("WORKTIME"),
-                ]))
-                .add_rows(self.categories.iter().map(|category| {
-                    Row::from(vec![
-                        Cell::new(&category.category),
-                        Cell::new(duration(category.seconds)),
-                    ])
-                }));
+            let mut categories = Columns::new(["WORKTIME", "CATEGORY"]);
+
+            for category in &self.categories {
+                categories.push([
+                    duration(category.seconds),
+                    text(&category.category).into_owned(),
+                ]);
+            }
 
             writeln!(f)?;
-            writeln!(f, "{categories}")?;
+            write!(f, "{categories}")?;
         }
 
         writeln!(f)?;

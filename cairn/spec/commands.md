@@ -19,7 +19,7 @@ unfog SHALL read and write VTODO components (RFC 5545 3.6.2) for tasks. A task l
 
 ### Requirement: The command tree
 
-The command tree SHALL be split into the `gtd` family (spec/gtd.md), the shared API (`tasklist`, `task` with its `start`, `stop` and `status`, `worktime`, `migrate`, `import`, spec/time.md for the time verbs), the backend families (`caldav`, `vdir`, `pimdir`, each behind its own cargo feature), and the meta commands (`configure`, `account`, `completion`, `manual`, `json-schema`), in that order. Commands SHALL be singular, each plural a hidden alias. The shared API SHALL expose only operations every compiled backend serves identically; a concept one backend lacks SHALL live in that backend's family.
+The command tree SHALL be split into the `gtd` family (spec/gtd.md), the shared API (`tasklist`, `task` with its `start`, `stop` and `status`, `worktime`, `migrate`, `import`, spec/time.md for the time verbs), the backend families (`caldav`, `vdir`, `pimdir`, each behind its own cargo feature), and the meta commands (`account`, `completion`, `manual`, `json-schema`), in that order. Commands SHALL be singular, each plural a hidden alias. The shared API SHALL expose only operations every compiled backend serves identically; a concept one backend lacks SHALL live in that backend's family. A bare `unfog` SHALL print the help.
 
 1.x's `context` SHALL have no command of its own: `gtd next --category` replaces it.
 
@@ -113,12 +113,17 @@ Every command SHALL write its data and its errors to stdout, logs and prompts to
 
 ### Requirement: pimdir failures are coded
 
-A failure io-pimdir reports SHALL carry under `--json` the code io-pimdir gives it (`PimdirError::code()`: `store-newer`, `store-stale`, `store-not-current`, `store-uncreated`, `store-foreign`, `store-busy`, `item-duplicate`, `unsupported` and the others it documents), its message the store's own. A store older than unfog SHALL be read and queued into as it stands; the owner write of the local time collection refuses a store its sync engine has not brought to the current schema with `store-not-current`. No message SHALL advise deleting a store: a store newer than unfog says to upgrade unfog, one not current or stale to run or upgrade its sync engine. A failure to open a store that exists SHALL say that deleting it loses the writes queued for its next sync and the time entries kept on the device, unless its database is another program's (`store-foreign`), which holds neither. A create whose `UID` a pimdir calendar holds, as a live item or a pending create, SHALL be refused with `item-duplicate` before it is staged, and `import` SHALL count such a task as already there.
+A failure io-pimdir reports SHALL carry under `--json` the code io-pimdir gives it (`PimdirError::code()`: `store-version`, `store-not-current`, `store-uncreated`, `store-foreign`, `store-exposed`, `store-busy`, `item-duplicate`, `unsupported` and the others it documents), its message the store's own, but for a store of another format version, worded by io-pimdir's `PimdirFormatRefusal` naming unfog. unfog SHALL read storage-v1 (pimdir storage-v1.0.0, through io-pimdir 1.x) and never migrate a store: one an io-pimdir 0.x release wrote SHALL be refused `store-version`, its message saying to sync it with the engine that wrote it, move it aside and sync a new store; the owner write of the local time collection refuses a store its sync engine has not brought to the current schema with `store-not-current`. No message SHALL advise deleting a store. A failure to open a store that exists SHALL say that deleting it loses the writes queued for its next sync and the time entries kept on the device, unless its database is another program's (`store-foreign`), which holds neither. A create whose `UID` a pimdir calendar holds, as a live item or a pending create, SHALL be refused with `item-duplicate` before it is staged, and `import` SHALL count such a task as already there.
 
 #### Scenario: A create of a held UID
 - GIVEN a pimdir calendar holding a task, its body downloaded or not
 - WHEN `unfog task create --json` stages a task carrying that task's `UID`
 - THEN the command fails with the code `item-duplicate`, and the queue holds nothing new
+
+#### Scenario: A store a draft wrote
+- GIVEN a pimdir store whose `store_meta` names `storage-draft-17`
+- WHEN any command opens it
+- THEN it fails with the code `store-version`, naming unfog, the store left as it was
 
 ### Requirement: A queued write says so
 

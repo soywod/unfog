@@ -8,12 +8,12 @@ use std::fmt;
 use anyhow::Result;
 use clap::Parser;
 use jiff::Timestamp;
-use pimalaya_cli::printer::Printer;
+use pimalaya_cli::{printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::{
-    gtd::view::{GtdViewArgs, GtdViewOutput, GtdViewRow, view_at},
+    gtd::view::{GtdViewOutput, GtdViewRow, view_at},
     scope::Scope,
     shared::{item::ParkedAction, task::gtd::GtdView},
 };
@@ -36,10 +36,7 @@ const LONG_WAIT_DAYS: i64 = 14;
 /// "createdAt", "error"}]}`, `waitingLong` and `replied` rows of the
 /// Waiting view.
 #[derive(Debug, Parser)]
-pub struct ReviewCommand {
-    #[command(flatten)]
-    pub args: GtdViewArgs,
-}
+pub struct ReviewCommand;
 
 impl ReviewCommand {
     pub fn execute(self, printer: &mut impl Printer, scope: Scope) -> Result<()> {
@@ -56,7 +53,7 @@ impl ReviewCommand {
         let mut views = Vec::with_capacity(GtdView::ALL.len());
 
         for kind in GtdView::ALL {
-            views.push(view_at(&mut scope, kind, &[], self.args.max_width, now)?);
+            views.push(view_at(&mut scope, kind, &[], now)?);
         }
 
         let count = |kind: GtdView| {
@@ -227,7 +224,8 @@ impl fmt::Display for ReviewOutput {
                     true => String::new(),
                     false => format!(" ({})", row.task.contacts.join(", ")),
                 };
-                writeln!(f, "  {} {}{contacts}", row.short_id, row.task.summary)?;
+                let summary = text(&row.task.summary);
+                writeln!(f, "  {} {summary}{}", row.short_id, text(&contacts))?;
             }
         }
 
@@ -246,7 +244,10 @@ impl fmt::Display for ReviewOutput {
             writeln!(
                 f,
                 "  {} into {} of {}: {}",
-                action.action, action.tasklist, parked.account, action.error
+                action.action,
+                text(&action.tasklist),
+                text(&parked.account),
+                text(&action.error)
             )?;
         }
 

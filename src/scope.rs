@@ -14,7 +14,6 @@ use std::path::PathBuf;
 use anyhow::{Result, anyhow, bail};
 use ical::component::IcalComponentKind;
 use log::{debug, warn};
-use pimalaya_cli::printer::Printer;
 use pimalaya_config::toml::TomlConfig;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -87,12 +86,11 @@ impl Scope {
     /// An account carrying no backend `backend` allows is left out, unless
     /// it is the one named; a scope left with no account is refused.
     pub fn resolve(
-        printer: &mut impl Printer,
         config_paths: &[PathBuf],
         account_name: Option<&str>,
         backend: Backend,
     ) -> Result<Self> {
-        let config = load_config(printer, config_paths)?;
+        let config = load_config(config_paths)?;
         Self::new(config, account_name, backend)
     }
 
@@ -114,9 +112,7 @@ impl Scope {
         for (_, name) in names {
             let mut config = config.clone();
 
-            let Some((name, account_config)) = config.take_account(Some(&name))? else {
-                bail!("Cannot find account `{name}`");
-            };
+            let (name, account_config) = config.take_account(Some(&name))?;
 
             config.accounts.clear();
 
@@ -169,9 +165,7 @@ impl Scope {
         }
 
         let mut config = self.config.clone();
-        let Some((name, account_config)) = config.take_account(Some(name))? else {
-            bail!("Cannot find account `{name}`");
-        };
+        let (name, account_config) = config.take_account(Some(name))?;
         config.accounts.clear();
 
         let client = TaskClient::new(config, account_config, self.backend)?;

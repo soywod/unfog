@@ -26,9 +26,13 @@ On CalDAV a calendar SHALL be addressed by the id io-webdav lists it under: the 
 - WHEN `unfog gtd clarify <TASK> --next --to B` runs
 - THEN the task is moved into B under its resource name with its clarified body, and A holds nothing
 
+### Requirement: CalDAV locates its home-set two ways
+
+The `caldav` block SHALL offer exactly two mutually exclusive routes, `server` and `home`, and unfog SHALL resolve no domain through DNS. `server` names the context root the principal and home-set walk starts from, a full URL, a bare domain or `domain:port`, read as `https` without a scheme; a `server` naming an `https` origin (no path) SHALL be probed at `.well-known/caldav` (RFC 6764 §5) and the walk SHALL start from the redirect target when the server answers one over `https`, a redirect to another scheme ignored with a warning and a failed probe leaving the origin as it is. `home` pins the home-set outright. A block carrying both SHALL be refused before anything connects, and a `caldav.discover` key SHALL fail the load as an unknown field.
+
 ### Requirement: pimdir writes hold the staging lock
 
-A pimdir write carrying a body SHALL hand the body and the action naming it to one producer call (`PimdirProducer::enqueue_with_body_checked`), which runs the capability gate and, for an `add`, the duplicate check on the bytes in hand, then writes the body and enqueues the action under that producer's shared staging lock on objects.lock (pimdir STORAGE §8): no collector unlinks a body before its row pins it, and a refused write leaves no body in objects/. The partial supports the gate passed the action with, those the body asks for (`calendar.scheduling` for a task naming an `ORGANIZER` and an `ATTENDEE`) included, SHALL each be logged as a warning.
+A pimdir write carrying a body SHALL hand the body and the action naming it to one producer call (`PimdirProducer::enqueue_with_body`), which removes every `X-PIMDIR-` property from a task's body (pimdir STORAGE §18), so unfog asks a performer for nothing, runs the capability gate and, for an `add`, the duplicate check on the bytes in hand, then writes the body and enqueues the action under that producer's shared staging lock on objects.lock (pimdir STORAGE §8): no collector unlinks a body before its row pins it, and a refused write leaves no body in objects/. The partial supports the gate passed the action with, those the body asks for (`calendar.scheduling` for a task naming an `ORGANIZER` and an `ATTENDEE`) included, SHALL each be logged as a warning. A `remove` SHALL name, as an `update` does, the body it read (`if_match`), so the owner parks a delete of a task a sync changed since.
 
 #### Scenario: A collector runs while a capture is staged
 - GIVEN a pimdir store whose collector holds objects.lock

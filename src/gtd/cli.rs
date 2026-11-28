@@ -44,35 +44,35 @@ impl GtdCommand {
         account_name: Option<&str>,
         backend: Backend,
     ) -> Result<()> {
-        let scope = |printer: &mut _| Scope::resolve(printer, config_paths, account_name, backend);
+        let scope = || Scope::resolve(config_paths, account_name, backend);
 
         match self {
             Self::Capture(cmd) => {
-                let client = TaskClient::resolve(printer, config_paths, account_name, backend)?;
+                let client = TaskClient::resolve(config_paths, account_name, backend)?;
                 cmd.execute(printer, client)
             }
             Self::Inbox(cmd) => {
-                let scope = scope(printer)?;
+                let scope = scope()?;
                 cmd.execute(printer, scope)
             }
             Self::Next(cmd) => {
-                let scope = scope(printer)?;
+                let scope = scope()?;
                 cmd.execute(printer, scope)
             }
             Self::Waiting(cmd) => {
-                let scope = scope(printer)?;
+                let scope = scope()?;
                 cmd.execute(printer, scope)
             }
             Self::Someday(cmd) => {
-                let scope = scope(printer)?;
+                let scope = scope()?;
                 cmd.execute(printer, scope)
             }
             Self::Clarify(cmd) => {
-                let scope = scope(printer)?;
+                let scope = scope()?;
                 cmd.execute(printer, scope)
             }
             Self::Review(cmd) => {
-                let scope = scope(printer)?;
+                let scope = scope()?;
                 cmd.execute(printer, scope)
             }
         }
