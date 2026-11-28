@@ -9,6 +9,7 @@ use anyhow::{Result, bail};
 use clap::Parser;
 use pimalaya_cli::{
     account::{AccountCheck, AccountCheckOutput, BackendCheck},
+    error::PartialOutcome,
     printer::Printer,
 };
 #[cfg(feature = "caldav")]
@@ -23,6 +24,8 @@ use crate::{backend::Backend, cli::load_config, config::AccountConfig, error::Er
 /// every backend the `--backend` flag allows: a local backend is
 /// checked against the filesystem, CalDAV by opening the connection and
 /// resolving the calendar home-set.
+///
+/// A backend that does not answer prints its row and exits 3.
 ///
 /// JSON output: `{"accounts": [{"account", "backends": [{"backend",
 /// "ok", "code", "error", "tls"}]}]}`.
@@ -50,9 +53,17 @@ impl AccountCheckCommand {
             backends,
         };
 
-        printer.out(AccountCheckOutput {
+        let output = AccountCheckOutput {
             accounts: vec![account],
-        })
+        };
+        let failed = !output.ok();
+        printer.out(output)?;
+
+        if failed {
+            return Err(PartialOutcome::default().into());
+        }
+
+        Ok(())
     }
 }
 

@@ -129,9 +129,9 @@ mod vdir;
 use std::process;
 
 use anyhow::Result;
-use clap::{CommandFactory, Parser};
+use clap::CommandFactory;
 use pimalaya_cli::{
-    clap::meet_bare_invocation,
+    clap::{meet_bare_invocation, parse},
     error::{EXIT_FAILURE, ErrorReport},
     log::Logger,
     printer::StdoutPrinter,
@@ -145,7 +145,7 @@ use crate::{cli::UnfogCli, config::Config, error::ErrorCode};
 fn main() {
     let _ = SimdCpu::install_detected();
 
-    let cli = UnfogCli::parse();
+    let cli: UnfogCli = parse();
     let mut printer = StdoutPrinter::new(&cli.json);
     let config_paths = cli.config.paths.clone();
     let result = run(cli, &mut printer);

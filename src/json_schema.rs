@@ -92,6 +92,11 @@ pub fn registry() -> JsonSchemaRegistry {
         crate::caldav::list::CaldavCalendarListOutput
     );
 
+    #[cfg(feature = "caldav")]
+    for key in ["unfog-caldav-create", "unfog-caldav-delete"] {
+        insert!(key, crate::shared::receipt::IdReceipt);
+    }
+
     #[cfg(feature = "pimdir")]
     insert!(
         "unfog-pimdir-status",
@@ -104,6 +109,15 @@ pub fn registry() -> JsonSchemaRegistry {
         crate::vdir::list::VdirCollectionListOutput
     );
 
+    #[cfg(feature = "vdir")]
+    for key in [
+        "unfog-vdir-create",
+        "unfog-vdir-delete",
+        "unfog-vdir-rename",
+    ] {
+        insert!(key, crate::shared::receipt::IdReceipt);
+    }
+
     insert!("unfog-error", ErrorReport<ErrorCode>);
 
     registry
@@ -111,10 +125,21 @@ pub fn registry() -> JsonSchemaRegistry {
 
 #[cfg(test)]
 mod tests {
-    use crate::json_schema::registry;
+    use clap::CommandFactory;
+
+    use crate::{cli::UnfogCli, json_schema::registry};
+
+    /// The commands printing nothing a schema describes: the bare binary.
+    const SILENT: &[&str] = &["unfog"];
 
     #[test]
     fn every_payload_is_an_object() {
         assert_eq!(registry().non_object_roots(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn every_command_is_described() {
+        let problems = registry().check(&UnfogCli::command(), SILENT);
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
     }
 }

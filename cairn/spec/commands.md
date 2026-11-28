@@ -109,7 +109,17 @@ A flag a backend cannot hold SHALL be refused on that backend before anything is
 
 ### Requirement: The output contract
 
-Every command SHALL write its data and its errors to stdout, logs and prompts to stderr, the exit code being the only success signal. `--json` SHALL switch every command to JSON with camelCase keys. A command returning data SHALL hand the printer a named `*Output` type, every one registered in the json-schema registry with an object root. An error SHALL carry a code from unfog's own `ErrorCode` enum under `--json`, `precondition-failed` when an `If-Match` no longer holds, `body-pending` when a pimdir item is listed but not downloaded yet, `item-queued` when a verb edits a pimdir create a sync has not applied yet, and for any other failure of a pimdir store the code io-pimdir gives it. The composer SHALL NOT be spawned under `--json`.
+Every command SHALL write its data and its errors to stdout, logs and prompts to stderr, the exit status telling a success (0), a failure (1), a refused command line (2) and a result short of a full success (3). unfog SHALL parse its command line through `pimalaya_cli::clap::parse`: a refused one exits 2, printing the failure object coded `usage-invalid` on stdout when a `--json` word comes before any `--`, clap's rendering on stderr otherwise, and `completion`, `manual` and `json-schema` require their argument (pimalaya-cli error.md). `account check` with a backend that does not answer SHALL print its report and exit 3. `--json` SHALL switch every command to JSON with camelCase keys. A command returning data SHALL hand the printer a named `*Output` type, every one registered in the json-schema registry under its command path with an object root, a test asserting pimalaya-cli's registry check finds no command without a schema. An error SHALL carry a code from unfog's own `ErrorCode` enum under `--json`, `precondition-failed` when an `If-Match` no longer holds, `body-pending` when a pimdir item is listed but not downloaded yet, `item-queued` when a verb edits a pimdir create a sync has not applied yet, and for any other failure of a pimdir store the code io-pimdir gives it. The composer SHALL NOT be spawned under `--json`.
+
+#### Scenario: A mistyped flag under --json
+- GIVEN `unfog --json --frobnicate tasklist list`
+- WHEN it runs
+- THEN stdout holds one failure object coded `usage-invalid` and the exit status is 2
+
+#### Scenario: A backend that does not answer
+- GIVEN an account whose `vdir.root` names no directory
+- WHEN `unfog --json account check` runs
+- THEN it prints the account's report, the vdir row `ok: false`, and exits 3
 
 ### Requirement: pimdir failures are coded
 
