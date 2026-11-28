@@ -119,7 +119,7 @@ mod json_schema;
 mod pimdir;
 mod scope;
 mod shared;
-#[cfg(test)]
+#[cfg(all(test, any(feature = "vdir", feature = "pimdir")))]
 mod testing;
 mod time;
 #[cfg(feature = "vdir")]

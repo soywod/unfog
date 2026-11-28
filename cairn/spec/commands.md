@@ -109,4 +109,22 @@ A flag a backend cannot hold SHALL be refused on that backend before anything is
 
 ### Requirement: The output contract
 
-Every command SHALL write its data and its errors to stdout, logs and prompts to stderr, the exit code being the only success signal. `--json` SHALL switch every command to JSON with camelCase keys. A command returning data SHALL hand the printer a named `*Output` type, every one registered in the json-schema registry with an object root. An error SHALL carry a code from unfog's own `ErrorCode` enum under `--json`, `precondition-failed` when an `If-Match` no longer holds, `body-pending` when a pimdir item is listed but not downloaded yet, `pending-add` when an edit names a pimdir create a sync has not applied yet. The composer SHALL NOT be spawned under `--json`.
+Every command SHALL write its data and its errors to stdout, logs and prompts to stderr, the exit code being the only success signal. `--json` SHALL switch every command to JSON with camelCase keys. A command returning data SHALL hand the printer a named `*Output` type, every one registered in the json-schema registry with an object root. An error SHALL carry a code from unfog's own `ErrorCode` enum under `--json`, `precondition-failed` when an `If-Match` no longer holds, `body-pending` when a pimdir item is listed but not downloaded yet, `item-queued` when a verb edits a pimdir create a sync has not applied yet, and for any other failure of a pimdir store the code io-pimdir gives it. The composer SHALL NOT be spawned under `--json`.
+
+### Requirement: pimdir failures are coded
+
+A failure io-pimdir reports SHALL carry under `--json` the code io-pimdir gives it (`PimdirError::code()`: `store-newer`, `store-stale`, `store-not-current`, `store-uncreated`, `store-foreign`, `store-busy`, `item-duplicate`, `unsupported` and the others it documents), its message the store's own. A store older than unfog SHALL be read and queued into as it stands; the owner write of the local time collection refuses a store its sync engine has not brought to the current schema with `store-not-current`. No message SHALL advise deleting a store: a store newer than unfog says to upgrade unfog, one not current or stale to run or upgrade its sync engine. A failure to open a store that exists SHALL say that deleting it loses the writes queued for its next sync and the time entries kept on the device, unless its database is another program's (`store-foreign`), which holds neither. A create whose `UID` a pimdir calendar holds, as a live item or a pending create, SHALL be refused with `item-duplicate` before it is staged, and `import` SHALL count such a task as already there.
+
+#### Scenario: A create of a held UID
+- GIVEN a pimdir calendar holding a task, its body downloaded or not
+- WHEN `unfog task create --json` stages a task carrying that task's `UID`
+- THEN the command fails with the code `item-duplicate`, and the queue holds nothing new
+
+### Requirement: A queued write says so
+
+Every task listed (a listing, a view, `task read`) SHALL carry `queued`: true for a pimdir create a sync has not applied yet, its id then `null`, false otherwise. When a write is staged in a pimdir store's queue rather than made, the text output of `task create`, `task update`, `task done`, `task undone`, `task delete`, `gtd capture` and `gtd clarify` SHALL say it is queued for the next sync rather than created, updated or deleted; their JSON output SHALL carry no `queued` field, its shape the same on every backend. A create SHALL return the link id it staged (pimdir STORAGE Annex A.3), never a placeholder.
+
+#### Scenario: A capture on pimdir
+- GIVEN an account on the pimdir backend
+- WHEN `unfog gtd capture Call Bob` runs
+- THEN the text output says the task is queued for the next sync, the JSON output carries `id`, `uid`, `tasklist` and `summary` alone, and `unfog gtd inbox --json` lists the task with a `null` id and `queued: true`

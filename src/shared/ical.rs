@@ -103,12 +103,13 @@ pub fn ensure_valid(item: &[u8]) -> Result<()> {
 
 /// Whether an item carries a component of `kind`.
 ///
-/// Only the two backends that narrow a listing after parsing it read
-/// this; CalDAV pushes the kind down.
+/// vdir and pimdir narrow a listing with it after parsing; CalDAV pushes
+/// the kind down, and reads it only to refuse a task into a calendar
+/// taking none.
 ///
 /// Bytes that do not parse carry nothing, which is what a projection
 /// makes of them too.
-#[cfg(any(feature = "vdir", feature = "pimdir"))]
+#[cfg(any(feature = "vdir", feature = "caldav", feature = "pimdir"))]
 pub fn holds_kind(contents: &[u8], kind: IcalComponentKind) -> bool {
     let Ok(cst) = IcalCst::parse(contents) else {
         return false;
@@ -183,10 +184,10 @@ fn prop(kind: IcalPropKind, value: IcalValue<'static>) -> IcalProp<'static> {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(any(feature = "vdir", feature = "pimdir"))]
+    #[cfg(any(feature = "vdir", feature = "caldav", feature = "pimdir"))]
     use ical::component::IcalComponentKind;
 
-    #[cfg(any(feature = "vdir", feature = "pimdir"))]
+    #[cfg(any(feature = "vdir", feature = "caldav", feature = "pimdir"))]
     use crate::shared::ical::holds_kind;
     use crate::shared::ical::{blank_task, check, read_source};
 
@@ -202,7 +203,7 @@ mod tests {
         assert!(check(&item).is_empty(), "{:?}", check(&item));
     }
 
-    #[cfg(any(feature = "vdir", feature = "pimdir"))]
+    #[cfg(any(feature = "vdir", feature = "caldav", feature = "pimdir"))]
     #[test]
     fn an_item_answers_the_kind_it_carries_and_no_other() {
         let item = |kind: &str| {

@@ -156,12 +156,13 @@ vdir.home-dir = "~/.local/share/vdirsyncer/tasks"
 # listed but has not downloaded reads as "body not fetched" rather than failing.
 # `unfog pimdir status` shows how much is downloaded.
 #
-# Writes are staged as one queue action for the next sync to apply and push. A
-# task created here lists once the sync has applied it.
+# Writes are staged as one queue action for the next sync to apply and push, and
+# say so. A task created here lists at once, with no id and marked `(queued)`,
+# and can be edited once the sync has applied it.
 #
 # `account` names the account the sync groups these collections under. Leave it
-# unset: a store synced by one account is read as that one. Set it only for a
-# store several accounts share.
+# unset for a store synced by one account. A store several accounts share needs
+# it: unfog refuses to open one with it unset.
 # --------------------------------------------------------------------------------
 
 #pimdir.root = "~/.local/state/neverest/example"

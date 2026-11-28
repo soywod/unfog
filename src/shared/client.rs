@@ -11,7 +11,7 @@
 //! appears here when every backend can serve it, and anything narrower
 //! belongs to a protocol-specific subcommand.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(not(any(feature = "vdir", feature = "caldav", feature = "pimdir")))]
 use std::convert::Infallible;
@@ -27,7 +27,7 @@ use crate::{
     cli::resolve_account,
     config::{AccountConfig, Config},
     shared::{
-        item::{TaskItem, TaskItemQuery},
+        item::{ParkedAction, TaskItem, TaskItemQuery},
         task::Task,
         tasklist::Tasklist,
     },
@@ -311,6 +311,19 @@ impl TaskClient {
         Ok(Vec::new())
     }
 
+    /// The writes to this account's tasklists the store's owner parked:
+    /// on pimdir, the parked queue rows of its calendars; no other
+    /// backend queues writes, so none.
+    pub fn parked(&mut self) -> Result<Vec<ParkedAction>> {
+        #[cfg(feature = "pimdir")]
+        #[allow(irrefutable_let_patterns)]
+        if let BackendClient::Pimdir(client) = self.open()? {
+            return client.parked();
+        }
+
+        Ok(Vec::new())
+    }
+
     /// The root of the pimdir store this client reads, `None` on any
     /// other backend.
     pub fn pimdir_root(&self) -> Option<PathBuf> {
@@ -320,6 +333,57 @@ impl TaskClient {
             #[allow(unreachable_patterns)]
             _ => None,
         }
+    }
+
+    /// Whether this client and `other` read one pimdir store, the same
+    /// root once both are resolved: an item of one can then be moved to
+    /// the other by one superseding add.
+    pub fn shares_store(&self, other: &TaskClient) -> bool {
+        other
+            .pimdir_root()
+            .is_some_and(|root| self.reads_store(&root))
+    }
+
+    /// Whether this client reads the pimdir store at `root`, the roots
+    /// compared resolved.
+    pub fn reads_store(&self, root: &Path) -> bool {
+        let Some(this) = self.pimdir_root() else {
+            return false;
+        };
+
+        let resolve = |root: &Path| std::fs::canonicalize(root).unwrap_or(root.to_path_buf());
+        resolve(&this) == resolve(root)
+    }
+
+    /// Moves into this account's `to` the item `item_id` of `from`, a
+    /// collection another account of this same pimdir store reads, as one
+    /// `add` superseding it (pimdir STORAGE §15), returning its link id.
+    ///
+    /// Refused on any backend but pimdir: see
+    /// [`shares_store`](Self::shares_store).
+    pub fn move_item_from_account(
+        &mut self,
+        from: &str,
+        item_id: &str,
+        to: &str,
+        contents: Vec<u8>,
+        if_match: Option<&str>,
+    ) -> Result<String> {
+        #[cfg(feature = "pimdir")]
+        #[allow(irrefutable_let_patterns)]
+        if let BackendClient::Pimdir(client) = self.open()? {
+            return client.move_item_from_account(from, item_id, to, contents, if_match);
+        }
+
+        let _ = (from, item_id, to, contents, if_match);
+        bail!("Only a pimdir store moves an item between two of its accounts")
+    }
+
+    /// Whether a write is queued for a sync to make rather than made: on
+    /// pimdir it is staged in the store's queue, and may still be refused
+    /// when the sync pushes it.
+    pub fn queues_writes(&self) -> bool {
+        self.pimdir_root().is_some()
     }
 
     /// Fetches the item `item_id` from `tasklist_id`.

@@ -176,7 +176,7 @@ fn tasklist_from(collection: VdirCollection) -> Tasklist {
 /// Projects a vdir item onto the shared [`TaskItem`].
 fn item_from(tasklist_id: &str, item: VdirItem) -> TaskItem {
     TaskItem {
-        id: item.id().unwrap_or_default().to_owned(),
+        id: Some(item.id().unwrap_or_default().to_owned()),
         tasklist_id: tasklist_id.to_owned(),
         etag: None,
         contents: item.contents,

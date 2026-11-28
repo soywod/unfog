@@ -30,12 +30,15 @@ pub struct TaskDeleteCommand {
 impl TaskDeleteCommand {
     pub fn execute(self, printer: &mut impl Printer, mut scope: Scope) -> Result<()> {
         let (found, item) = scope.locate(&self.task, self.tasklist.id.as_deref())?;
+        let id = item.handle()?.to_owned();
 
-        scope
-            .client(found.account)
-            .delete_item(&found.tasklist, &item.id, item.etag.as_deref())?;
+        let client = scope.client(found.account);
+        client.delete_item(&found.tasklist, &id, item.etag.as_deref())?;
 
-        printer.out(TaskDeleteOutput { id: item.id })
+        printer.out(TaskDeleteOutput {
+            queued: client.queues_writes(),
+            id,
+        })
     }
 }
 
@@ -45,10 +48,17 @@ impl TaskDeleteCommand {
 pub struct TaskDeleteOutput {
     /// Handle of the deleted item.
     pub id: String,
+    /// Whether the write was queued for a sync rather than made, which
+    /// only the wording tells.
+    #[serde(skip)]
+    pub queued: bool,
 }
 
 impl fmt::Display for TaskDeleteOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Task `{}` successfully deleted", self.id)
+        match self.queued {
+            true => writeln!(f, "Task `{}` queued for deletion by the next sync", self.id),
+            false => writeln!(f, "Task `{}` successfully deleted", self.id),
+        }
     }
 }

@@ -112,6 +112,7 @@ pub fn capture_at(
 
     Ok(CaptureOutput {
         id,
+        queued: client.queues_writes(),
         uid,
         tasklist,
         summary: summary.to_owned(),
@@ -241,8 +242,13 @@ fn split(text: &str) -> (&str, Option<&str>) {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureOutput {
-    /// Backend-assigned identifier of the new task.
+    /// Backend-assigned identifier of the new task: on pimdir the link
+    /// id it staged.
     pub id: String,
+    /// Whether the write was queued for a sync rather than made, which
+    /// only the wording tells.
+    #[serde(skip)]
+    pub queued: bool,
     /// The new task's `UID`.
     pub uid: String,
     /// The tasklist it was written to.
@@ -253,9 +259,14 @@ pub struct CaptureOutput {
 
 impl fmt::Display for CaptureOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let when = match self.queued {
+            true => ", queued for the next sync",
+            false => "",
+        };
+
         writeln!(
             f,
-            "Captured `{}` into the Inbox of tasklist `{}`",
+            "Captured `{}` into the Inbox of tasklist `{}`{when}",
             self.summary, self.tasklist
         )
     }

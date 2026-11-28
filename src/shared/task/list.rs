@@ -209,7 +209,7 @@ impl fmt::Display for TaskListOutput {
                 let mut cells = Row::new();
                 cells.max_height(1);
                 cells.add_cell(Cell::new(&row.short_id).fg(self.colors.id));
-                cells.add_cell(Cell::new(&task.summary).fg(self.colors.summary));
+                cells.add_cell(Cell::new(task.table_summary()).fg(self.colors.summary));
                 cells.add_cell(
                     Cell::new(task.due.as_deref().unwrap_or_default()).fg(self.colors.due),
                 );

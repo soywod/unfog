@@ -11,7 +11,8 @@
 
 use std::path::PathBuf;
 
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
+use ical::component::IcalComponentKind;
 use log::{debug, warn};
 use pimalaya_cli::printer::Printer;
 use pimalaya_config::toml::TomlConfig;
@@ -24,7 +25,7 @@ use crate::{
     config::Config,
     shared::{
         client::TaskClient,
-        item::TaskItem,
+        item::{TaskItem, TaskItemQuery},
         task::{
             Task,
             find::{short_len, undashed},
@@ -193,6 +194,13 @@ impl Scope {
         &mut self.accounts[index].client
     }
 
+    /// Whether the accounts at `a` and `b` read one pimdir store.
+    pub fn share_store(&self, a: usize, b: usize) -> bool {
+        self.accounts[a]
+            .client
+            .shares_store(&self.accounts[b].client)
+    }
+
     /// The index of the account named `name`.
     pub fn index_of(&self, name: &str) -> Result<usize> {
         match self
@@ -306,7 +314,7 @@ impl Scope {
 
         let by_handle: Vec<&Located> = tasks
             .iter()
-            .filter(|found| found.task.id == query)
+            .filter(|found| found.task.id.as_deref() == Some(query))
             .collect();
 
         if let [found] = by_handle.as_slice() {
@@ -323,9 +331,13 @@ impl Scope {
         };
 
         // NOTE: an item may hold several VTODOs sharing one UID (a
-        // recurring task and its overrides), which are one task.
+        // recurring task and its overrides), which are one task; two queued
+        // creates, both without an id, are told apart by their UID.
         matching.dedup_by(|a, b| {
-            a.account == b.account && a.tasklist == b.tasklist && a.task.id == b.task.id
+            a.account == b.account
+                && a.tasklist == b.tasklist
+                && a.task.id == b.task.id
+                && a.task.uid == b.task.uid
         });
 
         match matching.as_slice() {
@@ -374,9 +386,32 @@ impl Scope {
 
     /// The item holding a located task, read afresh so its entity tag
     /// guards the write that follows.
+    ///
+    /// A pimdir create queued for the next sync has no id to read it by:
+    /// it is taken from the tasklist's listing, and carries no id, which
+    /// [`TaskItem::handle`] refuses to write to.
     pub fn item(&mut self, found: &Located) -> Result<TaskItem> {
-        self.client(found.account)
-            .get_item(&found.tasklist, &found.task.id)
+        let client = self.client(found.account);
+
+        if let Some(id) = &found.task.id {
+            return client.get_item(&found.tasklist, id);
+        }
+
+        let query = TaskItemQuery {
+            kind: Some(IcalComponentKind::VTodo),
+            ..Default::default()
+        };
+
+        client
+            .list_items(&found.tasklist, query)?
+            .into_iter()
+            .find(|item| {
+                item.id.is_none()
+                    && Task::project(item)
+                        .iter()
+                        .any(|task| task.uid == found.task.uid)
+            })
+            .ok_or_else(|| anyhow!("Cannot find task `{}` any more", found.task.uid))
     }
 }
 

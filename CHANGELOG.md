@@ -7,32 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log but as plain iCalendar tasks (VTODO) wherever an account keeps them, so other clients read and write the same tasks; `import` brings a 1.x store over.
+
 ### Added
 
-- GTD over plain VTODOs, the convention the Pimalaya app shares: `inbox`, `waiting` and `someday` as reserved categories, with the `gtd` family (`capture`, `inbox`, `next [--category]`, `waiting`, `someday`, `clarify` and `review`) across every configured account; the views show each task's priority, which `gtd clarify --priority` sets.
-- Time tracking back in 2.x: `task start`, `task stop`, `task status`, `worktime` and `migrate`, the entries kept where `time.strategy` says (`local` by default, `event` or `journal` in a synced calendar).
-- `import` of a 1.x store: its projects become plain categories, its starts and stops time entries of the configured strategy.
-- `time.account`, keeping time entries in another account's calendar than the tasks' (a Google or Microsoft calendar, say).
-- `gtd waiting` shows who each task waits on and for how long; `gtd review` adds the tasks waiting over two weeks and, on pimdir, those whose mail got a reply.
-- `gtd capture` reads a mail from stdin: its subject as the summary, its Message-ID as an `ATTACH:mid:` link back to it; every capture carries `CREATED`.
-- `gtd clarify --parent`, and the interactive walk asks for a parent task.
+- Added the CalDAV backend (`caldav` cargo feature): tasks in any calendar taking VTODO, found by RFC 6764 discovery or a configured server or home.
+- Added the vdir backend (`vdir` cargo feature): tasks as `.ics` files, one directory per tasklist.
+- Added the pimdir backend (`pimdir` cargo feature): tasks in a local pimdir store a sync engine (neverest) fills. A write is queued for the next sync and its text says so, a queued create lists at once with a `null` id and `queued: true` and is edited once a sync applied it, a create of a `UID` the store holds is refused and leaves nothing behind, an edit names the body it read so the sync parks it rather than overwrite a change that landed since, and a body is staged by the store's producer under its staging lock.
+- Added the multi-account TOML configuration, with `pimdir.account` naming the account a store shared by several accounts is read as.
+- Added `configure`, the account wizard, behind the `wizard` cargo feature.
+- Added `account list` and `account check`.
+- Added `tasklist list`, `tasklist create` and `tasklist delete`.
+- Added `task list`, with `--status`, `--due-before` and `--category`.
+- Added `task read`, with `--raw` for the stored bytes.
+- Added `task create` and `task update`, stacking an iCalendar source, the field flags and the composer (`-i`); a write keeps every line it does not name.
+- Added the field flags `--summary`, `--description`, `--start`, `--due`, `--status`, `--priority`, `--category`, `--parent` and `--url`.
+- Added `--alarm` and `--no-alarm`.
+- Added `task done`, `task undone` and `task delete`, gated on the version read.
+- Added the `gtd` family over three reserved categories (`inbox`, `waiting`, `someday`), the convention the Pimalaya app shares: `capture`, `inbox`, `next`, `waiting`, `someday`, `clarify` and `review`, across every configured account.
+- Added `gtd capture` from a piped mail, its subject the summary and its Message-ID an `ATTACH:mid:` link.
+- Added `gtd clarify --parent`, `--priority`, `--contact`, `--to` and `--to-account`.
+- Added `gtd review`'s long waits and, on pimdir, the waiting tasks whose mail got a reply and the writes the sync parked.
+- Added time entries as VEVENTs or VJOURNAL pairs tied to their task, kept where `time.strategy` says (`local`, `event` or `journal`), in another account's calendar with `time.account`.
+- Added `migrate`, moving every finished time entry to another strategy.
+
+  Into a pimdir calendar an event of the same store moves as one add replacing it, and `task stop` stops into one the same way, so a write the sync parks loses nothing; any other entry bound there is refused before anything is written.
+
+- Added `import` of a 1.x store: its projects become categories, its starts and stops time entries.
+- Added the backend families: `caldav discover` and `caldav calendar`, `vdir collection`, `pimdir status`.
+- Added the parked writes to `pimdir status`, counted per calendar and listed with why.
+- Added a stable error `code` to the `--json` output, a pimdir failure carrying the code the store gives it, and `json-schema`.
+- Added `completion` and `manual`.
 
 ### Changed
 
-- `context` is replaced by `gtd next --category`; `start`, `stop` and `status` move under `task`.
-- Every `task` verb taking a task (`read`, `update`, `done`, `undone`, `delete`) finds it across every account and tasklist, `-a` and `-l` narrowing the search; a view's short id is long enough for the whole scope.
-- Next sorts by due date, then priority, then the oldest captured; the other views the oldest captured first.
-- `task update --category` replaces the person's own categories and keeps the GTD state; a clarification of a task already in that state writes nothing; `--contact` given an address writes it as `ALTREP="mailto:..."`.
-- A running time entry always waits on the device, so `task status` sees it before any sync; `task stop` writes it finished where `time.strategy` says. `migrate` keeps each entry's UID and resumes a run cut short.
-- On pimdir a move is one `add` superseding the source, removed only once the add was pushed.
-- On CalDAV a move within one account is a WebDAV `MOVE` then a write of the clarified body, so a server keeping one UID per account (Fastmail) takes it; one without `MOVE` (Google) gets a create then a remove. A Google secondary calendar is addressed by its own path, never as the primary calendar.
+- Changed the license from BSD-3-Clause to MIT OR Apache-2.0.
+- **BREAKING**: Changed the store: tasks live in a CalDAV calendar, a vdir directory or a pimdir store, no longer in 1.x's event log; `import` reads that log.
+- **BREAKING**: Changed the commands to singular families: `add` is `task create` or `gtd capture`, `edit` is `task update`, `info` is `task read`, `do` is `task done`, `del` is `task delete`, `list` is `task list`.
+- **BREAKING**: Changed `start`, `stop` and `status` to `task start`, `task stop` and `task status`, spanning every account.
+- **BREAKING**: Changed `context` to `gtd next --category`.
+- **BREAKING**: Changed a project to a plain category.
+- Changed a task id to a handle or a `UID` prefix, the short id a listing prints telling apart every task of every account.
 
-### Fixed
+### Removed
 
-- A meeting or any event other than unfog's own in `time.collection` is never taken for a time entry nor rewritten: an entry is transparent and relates to a task, and a `DURATION` ends it.
-- One unreachable account no longer fails a view spanning several.
-- On pimdir a queued capture or move shows at once, editing a queued create is refused with the `pending-add` code, and the `local` time strategy never rebuilds a store, waiting a moment for a sync holding it.
-- `worktime` counts two spellings of a category as one; `task list --category` folds beyond ASCII; a recurring task is clarified on its master.
+- **BREAKING**: Removed `toggle`, `undelete`, `upgrade` and `cache:clear`.
+- **BREAKING**: Removed `--due-in`; `task list --due-before` takes a date.
 
 ## [1.0.6] - 2023-03-07
 

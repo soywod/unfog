@@ -49,18 +49,16 @@ impl TaskDoneCommand {
         now: Timestamp,
     ) -> Result<()> {
         let (found, item) = scope.locate(&self.task, self.tasklist.id.as_deref())?;
+        let id = item.handle()?.to_owned();
 
         let contents = revise(&complete(&item.contents, now)?, now)?;
-        scope.client(found.account).update_item(
-            &found.tasklist,
-            &item.id,
-            contents,
-            item.etag.as_deref(),
-        )?;
+        let client = scope.client(found.account);
+        client.update_item(&found.tasklist, &id, contents, item.etag.as_deref())?;
 
         printer.out(TaskDoneOutput {
             done: true,
-            id: item.id,
+            queued: client.queues_writes(),
+            id,
         })
     }
 }
@@ -83,18 +81,16 @@ pub struct TaskUndoneCommand {
 impl TaskUndoneCommand {
     pub fn execute(self, printer: &mut impl Printer, mut scope: Scope) -> Result<()> {
         let (found, item) = scope.locate(&self.task, self.tasklist.id.as_deref())?;
+        let id = item.handle()?.to_owned();
 
         let contents = revise(&reopen(&item.contents)?, Timestamp::now())?;
-        scope.client(found.account).update_item(
-            &found.tasklist,
-            &item.id,
-            contents,
-            item.etag.as_deref(),
-        )?;
+        let client = scope.client(found.account);
+        client.update_item(&found.tasklist, &id, contents, item.etag.as_deref())?;
 
         printer.out(TaskDoneOutput {
             done: false,
-            id: item.id,
+            queued: client.queues_writes(),
+            id,
         })
     }
 }
@@ -107,13 +103,26 @@ pub struct TaskDoneOutput {
     done: bool,
     /// Backend-specific identifier of the updated task.
     pub id: String,
+    /// Whether the write was queued for a sync rather than made, which
+    /// only the wording tells.
+    #[serde(skip)]
+    pub queued: bool,
 }
 
 impl fmt::Display for TaskDoneOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.done {
-            true => writeln!(f, "Task `{}` marked as done", self.id),
-            false => writeln!(f, "Task `{}` marked as not done", self.id),
+        let what = match self.done {
+            true => "done",
+            false => "not done",
+        };
+
+        match self.queued {
+            true => writeln!(
+                f,
+                "Task `{}` queued to be marked as {what} by the next sync",
+                self.id
+            ),
+            false => writeln!(f, "Task `{}` marked as {what}", self.id),
         }
     }
 }

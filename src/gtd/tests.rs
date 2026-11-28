@@ -5,12 +5,7 @@ use clap::Parser;
 use jiff::Timestamp;
 
 use crate::{
-    gtd::{
-        capture::capture,
-        clarify::ClarifyCommand,
-        review::ReviewCommand,
-        view::{InboxCommand, NextCommand, SomedayCommand, WaitingCommand, view},
-    },
+    gtd::{capture::capture, clarify::ClarifyCommand, review::ReviewCommand, view::view},
     scope::Scope,
     shared::task::gtd::GtdView,
     testing::{Kept, config, gtd_fixture, scope, task, uids},
@@ -40,7 +35,10 @@ fn the_views_hold(scope: &mut Scope) {
 #[cfg(feature = "vdir")]
 mod vdir {
     use super::*;
-    use crate::testing::{vdir_account, vdir_items};
+    use crate::{
+        gtd::view::{InboxCommand, NextCommand, SomedayCommand, WaitingCommand},
+        testing::{vdir_account, vdir_items},
+    };
 
     fn fixture(dir: &tempfile::TempDir) -> crate::config::Config {
         let home = dir.path().join("home");
@@ -99,7 +97,7 @@ mod vdir {
 
         // NOTE: a handle names its task, `-l` telling apart two tasklists
         // using the same one.
-        let handle = scope.find("9f00").unwrap().task.id;
+        let handle = scope.find("9f00").unwrap().task.id.unwrap();
         assert_eq!(
             scope.find_in(&handle, Some("work")).unwrap().tasklist,
             "work"
@@ -574,18 +572,22 @@ mod pimdir {
         let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
         let config = config(vec![("personal", account)]);
 
+        let mut printer = Kept::default();
         ClarifyCommand::try_parse_from(["clarify", "inbox-1", "--next", "-C", "phone"])
             .unwrap()
-            .execute_at(&mut Kept::default(), scope(&config), at())
+            .execute_at(&mut printer, scope(&config), at())
             .unwrap();
+        assert!(printer.last()["clarified"][0].get("queued").is_none());
+        assert!(printer.last_text().contains("queued for the next sync"));
 
         let mut scope = scope(&config);
         assert!(listed(&mut scope, GtdView::Inbox, &[]).is_empty());
         assert_eq!(listed(&mut scope, GtdView::Next, &["Phone"]), ["inbox-1"]);
     }
 
-    /// A capture staged as an add shows in the Inbox before a sync, and
-    /// a clarification of it waits for the sync, refused with its code.
+    /// A capture staged as an add says it is queued and shows in the
+    /// Inbox before a sync, with no id and the queued mark; it reads, and
+    /// a clarification of it waits for the sync.
     #[test]
     fn a_staged_capture_shows_at_once_and_waits_to_be_edited() {
         let dir = tempfile::tempdir().unwrap();
@@ -594,18 +596,45 @@ mod pimdir {
 
         let client = scope(&config).accounts.remove(0).client;
         let captured = capture(client, Some("cal".into()), "Call Bob").unwrap();
+        assert!(
+            serde_json::to_value(&captured)
+                .unwrap()
+                .get("queued")
+                .is_none()
+        );
+        assert!(captured.to_string().contains("queued"), "{captured}");
 
         let mut expected = vec!["inbox-1".to_owned(), captured.uid.clone()];
         expected.sort();
         assert_eq!(listed(&mut scope(&config), GtdView::Inbox, &[]), expected);
+
+        let inbox = view(&mut scope(&config), GtdView::Inbox, &[], None).unwrap();
+        assert!(inbox.to_string().contains("Call Bob (queued)"), "{inbox}");
+        let inbox = serde_json::to_value(inbox).unwrap();
+        let rows = inbox["tasks"].as_array().unwrap();
+        let row = rows.iter().find(|row| row["uid"] == captured.uid).unwrap();
+        assert_eq!(row["id"], serde_json::Value::Null, "{row}");
+        assert_eq!(row["queued"], true, "{row}");
+        let kept = rows.iter().find(|row| row["uid"] == "inbox-1").unwrap();
+        assert_eq!(kept["queued"], false, "{kept}");
+
+        let mut printer = Kept::default();
+        crate::shared::task::read::TaskReadCommand::try_parse_from(["read", &captured.uid])
+            .unwrap()
+            .execute(&mut printer, scope(&config))
+            .unwrap();
+        assert_eq!(printer.last()["task"]["summary"], "Call Bob");
 
         let err = ClarifyCommand::try_parse_from(["clarify", &captured.uid, "--next"])
             .unwrap()
             .execute_at(&mut Kept::default(), scope(&config), at())
             .unwrap_err();
         assert_eq!(
-            pimalaya_cli::error::code_of::<crate::error::ErrorCode>(&err),
-            Some(crate::error::ErrorCode::PendingAdd),
+            pimalaya_cli::error::code_of(&err),
+            Some(crate::error::ErrorCode::ItemQueued)
+        );
+        assert!(
+            format!("{err:#}").contains("queued for the next sync"),
             "{err:#}"
         );
 
@@ -741,6 +770,32 @@ mod pimdir {
         assert_eq!(uids(printer.last(), "replied", "uid"), ["asked-1"]);
     }
 
+    /// A write of the scope the sync parked is named by the review: it
+    /// never happened.
+    #[test]
+    fn the_review_names_a_parked_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
+        let config = config(vec![("personal", account)]);
+
+        let client = scope(&config).accounts.remove(0).client;
+        capture(client, Some("cal".into()), "Call Bob").unwrap();
+        crate::testing::stage_unchecked(dir.path(), "cal", &task("inbox-1", "SUMMARY:Again\r\n"));
+        drain(dir.path());
+
+        let mut printer = Kept::default();
+        ReviewCommand::try_parse_from(["review"])
+            .unwrap()
+            .execute_at(&mut printer, crate::testing::scope(&config), at())
+            .unwrap();
+        let parked = printer.last()["parked"].as_array().unwrap().clone();
+        assert_eq!(parked.len(), 1, "{parked:?}");
+        assert_eq!(parked[0]["account"], "personal");
+        assert_eq!(parked[0]["tasklist"], "cal");
+        assert_eq!(parked[0]["action"], "add");
+        assert!(parked[0]["row"].is_i64(), "{parked:?}");
+    }
+
     /// A move staged by `clarify --to` shows the task where it goes, once,
     /// before a sync.
     #[test]
@@ -841,6 +896,188 @@ mod pimdir {
                 .list_items("cal", TaskItemQuery::default())
                 .unwrap()
                 .is_empty()
+        );
+    }
+}
+
+/// Moves between two accounts: the target decides whether the source can
+/// go at once, wait for a sync, or not be touched at all.
+#[cfg(all(feature = "pimdir", feature = "vdir"))]
+mod moves {
+    use std::path::Path;
+
+    use io_pimdir::{
+        client::{PimdirStore, reader::PimdirReader},
+        codec::PimdirAction,
+    };
+
+    use super::*;
+    use crate::{
+        config::{AccountConfig, PimdirConfig},
+        pimdir::backend::PimdirBackend,
+        testing::{drain, pimdir_account, vdir_account, vdir_items},
+    };
+
+    /// A pimdir account over the store at `root`, reading `account`.
+    fn shared(root: &Path, account: &str) -> AccountConfig {
+        AccountConfig {
+            pimdir: Some(PimdirConfig {
+                root: root.to_path_buf(),
+                account: Some(account.to_owned()),
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// The actions the store at `root` holds queued.
+    fn pending(root: &Path) -> Vec<PimdirAction> {
+        PimdirReader::open(root)
+            .unwrap()
+            .list_pending_actions()
+            .unwrap()
+            .into_iter()
+            .map(|pending| pending.action)
+            .collect()
+    }
+
+    /// The vdir file of tasklist `tasklist` under `home` holding `uid`.
+    fn stored(home: &Path, tasklist: &str, uid: &str) -> Option<String> {
+        std::fs::read_dir(home.join(tasklist))
+            .unwrap()
+            .map(|entry| std::fs::read_to_string(entry.unwrap().path()).unwrap())
+            .find(|body| body.contains(&format!("UID:{uid}\r\n")))
+    }
+
+    /// Two accounts over one store: the move is one add superseding the
+    /// source, no remove of its own, so the source goes only once the add
+    /// was pushed (pimdir STORAGE §15).
+    #[test]
+    fn a_move_between_two_accounts_of_one_store_supersedes_the_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        {
+            let store = PimdirStore::open(root).unwrap();
+            let home = store.for_account("home");
+            home.ensure_collection("home-cal", "text/calendar").unwrap();
+            let store = PimdirStore::open(root).unwrap();
+            let work = store.for_account("work");
+            work.ensure_collection("work-cal", "text/calendar").unwrap();
+        }
+        let mut backend = PimdirBackend::new(PimdirConfig {
+            root: root.to_path_buf(),
+            account: Some("home".into()),
+        })
+        .unwrap();
+        for body in gtd_fixture() {
+            backend.create_item("home-cal", body.into_bytes()).unwrap();
+        }
+        drop(backend);
+        drain(root);
+
+        let config = config(vec![
+            ("home", shared(root, "home")),
+            ("work", shared(root, "work")),
+        ]);
+
+        ClarifyCommand::try_parse_from([
+            "clarify",
+            "inbox-1",
+            "--next",
+            "--to-account",
+            "work",
+            "--to",
+            "work-cal",
+        ])
+        .unwrap()
+        .execute_at(&mut Kept::default(), scope(&config), at())
+        .unwrap();
+
+        let pending = pending(root);
+        assert_eq!(pending.len(), 1, "{pending:?}");
+        assert!(
+            matches!(
+                &pending[0],
+                PimdirAction::Add {
+                    supersedes: Some(superseded),
+                    ..
+                } if superseded.collection.0 == "home-cal"
+            ),
+            "{pending:?}"
+        );
+
+        drain(root);
+        let output = view(&mut scope(&config), GtdView::Next, &[], None).unwrap();
+        let rows: Vec<(&str, &str)> = output
+            .tasks
+            .iter()
+            .filter(|row| row.task.uid == "inbox-1")
+            .map(|row| (row.account.as_str(), row.tasklist.as_str()))
+            .collect();
+        assert_eq!(rows, [("work", "work-cal")]);
+    }
+
+    /// A create into a pimdir store is only queued: the source cannot be
+    /// removed before it is known to land, so the move is refused and
+    /// nothing is written anywhere.
+    #[test]
+    fn a_move_from_a_server_into_a_store_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let vdir = vdir_account(&home, &["tasks"]);
+        vdir_items(&home, "tasks", &gtd_fixture());
+        let root = dir.path().join("store");
+        std::fs::create_dir_all(&root).unwrap();
+        let store = pimdir_account(&root, &["cal"], &[]);
+        let config = config(vec![("local", vdir), ("synced", store)]);
+
+        let err = ClarifyCommand::try_parse_from([
+            "clarify",
+            "inbox-1",
+            "--next",
+            "--to-account",
+            "synced",
+            "--to",
+            "cal",
+        ])
+        .unwrap()
+        .execute_at(&mut Kept::default(), scope(&config), at())
+        .unwrap_err();
+
+        assert!(format!("{err:#}").contains("only queued"), "{err:#}");
+        assert!(pending(&root).is_empty());
+        assert!(stored(&home, "tasks", "inbox-1").is_some());
+    }
+
+    /// A vdir write lands as it is made: the task is created there, then
+    /// the source's removal is queued in the store.
+    #[test]
+    fn a_move_from_a_store_to_a_server_creates_then_queues_the_remove() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("store");
+        std::fs::create_dir_all(&root).unwrap();
+        let store = pimdir_account(&root, &["cal"], &gtd_fixture());
+        let home = dir.path().join("home");
+        let vdir = vdir_account(&home, &["tasks"]);
+        let config = config(vec![("synced", store), ("local", vdir)]);
+
+        ClarifyCommand::try_parse_from([
+            "clarify",
+            "inbox-1",
+            "--next",
+            "--to-account",
+            "local",
+            "--to",
+            "tasks",
+        ])
+        .unwrap()
+        .execute_at(&mut Kept::default(), scope(&config), at())
+        .unwrap();
+
+        assert!(stored(&home, "tasks", "inbox-1").is_some());
+        let pending = pending(&root);
+        assert!(
+            matches!(pending.as_slice(), [PimdirAction::Remove { .. }]),
+            "{pending:?}"
         );
     }
 }
@@ -961,6 +1198,7 @@ mod cli {
     }
 
     /// A dead account leaves the others listed, named in the output.
+    #[cfg(feature = "caldav")]
     #[test]
     fn an_unreached_account_hides_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
@@ -1195,6 +1433,9 @@ mod low {
         assert_eq!(listed["tasks"][0]["uid"], "e1", "{listed}");
     }
 
+    /// The dead CalDAV account proves the refusal comes before any
+    /// listing.
+    #[cfg(feature = "caldav")]
     #[test]
     fn a_quote_in_a_category_filter_is_refused_before_listing() {
         let dir = tempfile::tempdir().unwrap();

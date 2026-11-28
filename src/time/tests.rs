@@ -461,10 +461,12 @@ mod vdir {
 #[cfg(feature = "pimdir")]
 mod pimdir {
     use io_pimdir::client::{TIME_COLLECTION, reader::PimdirReader};
+    use pimalaya_cli::error::code_of;
 
     use super::*;
     use crate::{
         config::TimeStrategy,
+        error::ErrorCode,
         testing::{config, gtd_fixture, pimdir_account, timed},
     };
 
@@ -508,28 +510,6 @@ mod pimdir {
         assert!(!dir.path().join("unused").exists());
 
         assert_eq!(worktime(&config, &[])["seconds"], 5400);
-
-        // NOTE: a migration to the directory-less journal strategy needs a
-        // collection; the local time collection is never a tasklist.
-        let mut config = config;
-        config.accounts.get_mut("personal").unwrap().time.collection = Some("cal".into());
-        TimeMigrateCommand::try_parse_from(["migrate", "--to", "journal"])
-            .unwrap()
-            .execute_at(
-                &mut Kept::default(),
-                crate::testing::scope(&config),
-                at("22:00"),
-            )
-            .unwrap();
-
-        let reader = PimdirReader::open(dir.path()).unwrap();
-        assert!(
-            reader
-                .list_summaries(TIME_COLLECTION, None, 10)
-                .unwrap()
-                .is_empty()
-        );
-        assert_eq!(reader.pending_creates("cal").unwrap().len(), 2);
     }
 
     /// The bodies of the creates `collection` queued.
@@ -582,7 +562,9 @@ mod pimdir {
             "{queued:?}"
         );
 
-        let reader = PimdirReader::open(dir.path()).unwrap();
+        // NOTE: each stop staged an add superseding the running entry,
+        // which reads as gone once the queue is folded in.
+        let reader = PimdirReader::open(dir.path()).unwrap().with_pending();
         assert!(
             reader
                 .list_summaries(TIME_COLLECTION, None, 10)
@@ -602,6 +584,288 @@ mod pimdir {
         );
         crate::testing::drain(dir.path());
         assert_eq!(worktime(&config, &[])["seconds"], 3600 + 1800);
+    }
+
+    /// The `UID` of the one entry of the local time collection.
+    fn local_uid(root: &std::path::Path) -> String {
+        let reader = PimdirReader::open(root).unwrap();
+        let items = reader.list_summaries(TIME_COLLECTION, None, 10).unwrap();
+        assert_eq!(items.len(), 1);
+        let body = reader
+            .blobs()
+            .get(items[0].object.as_ref().unwrap())
+            .unwrap()
+            .unwrap();
+        crate::time::entry::uid_of(&body).unwrap()
+    }
+
+    /// Runs `migrate`, answering its JSON output and the text it prints.
+    fn migrate(config: &Config, to: &str) -> anyhow::Result<(serde_json::Value, String)> {
+        let mut printer = Kept::default();
+        TimeMigrateCommand::try_parse_from(["migrate", "--to", to])
+            .unwrap()
+            .execute_at(&mut printer, crate::testing::scope(config), at("22:00"))?;
+        Ok((printer.last().clone(), printer.last_text().to_owned()))
+    }
+
+    /// A migration into a pimdir calendar moves an entry of the store as
+    /// one add superseding it: an add the owner parks removes nothing.
+    #[test]
+    fn a_parked_migration_keeps_the_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
+        let local = config(vec![(
+            "personal",
+            timed(
+                account.clone(),
+                TimeStrategy::Local,
+                Some("cal"),
+                dir.path(),
+            ),
+        )]);
+        start(&local, "next-1", "09:00");
+        stop(&local, "10:30");
+        let uid = local_uid(dir.path());
+
+        let event = config(vec![(
+            "personal",
+            timed(account, TimeStrategy::Event, Some("cal"), dir.path()),
+        )]);
+        let (_, text) = migrate(&event, "event").unwrap();
+        assert!(text.contains("1 entries are queued"), "{text}");
+        assert_eq!(worktime(&event, &[])["seconds"], 5400);
+
+        crate::testing::unread(dir.path(), "cal", &uid);
+        crate::testing::drain(dir.path());
+        let reader = PimdirReader::open(dir.path()).unwrap();
+        assert_eq!(reader.parked_actions().unwrap().len(), 1);
+        assert_eq!(worktime(&event, &[])["seconds"], 5400);
+    }
+
+    /// A migration onto a `UID` the calendar holds is refused before it is
+    /// staged, the entry left where it was.
+    #[test]
+    fn a_migration_onto_a_held_uid_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
+        let local = config(vec![(
+            "personal",
+            timed(
+                account.clone(),
+                TimeStrategy::Local,
+                Some("cal"),
+                dir.path(),
+            ),
+        )]);
+        start(&local, "next-1", "09:00");
+        stop(&local, "10:30");
+        crate::testing::unread(dir.path(), "cal", &local_uid(dir.path()));
+
+        let event = config(vec![(
+            "personal",
+            timed(account, TimeStrategy::Event, Some("cal"), dir.path()),
+        )]);
+        let err = migrate(&event, "event").unwrap_err();
+        assert_eq!(code_of(&err), Some(ErrorCode::Pimdir("item-duplicate")));
+        assert!(format!("{err:#}").contains("it was left in"), "{err:#}");
+        assert!(queued(dir.path(), "cal").is_empty());
+        assert_eq!(worktime(&event, &[])["seconds"], 5400);
+    }
+
+    /// A migration into a pimdir calendar lands at the next sync, the
+    /// local time collection emptied by it.
+    #[test]
+    fn a_migration_into_a_pimdir_calendar_lands_at_the_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
+        let local = config(vec![(
+            "personal",
+            timed(
+                account.clone(),
+                TimeStrategy::Local,
+                Some("cal"),
+                dir.path(),
+            ),
+        )]);
+        start(&local, "next-1", "09:00");
+        stop(&local, "10:30");
+
+        let event = config(vec![(
+            "personal",
+            timed(account, TimeStrategy::Event, Some("cal"), dir.path()),
+        )]);
+        let (migrated, text) = migrate(&event, "event").unwrap();
+        assert_eq!(migrated["moved"], 0, "{migrated}");
+        assert!(migrated.get("queued").is_none(), "{migrated}");
+        assert!(text.contains("1 entries are queued"), "{text}");
+        assert_eq!(worktime(&event, &[])["seconds"], 5400);
+
+        // NOTE: a second run before the sync moves nothing twice.
+        let (_, again) = migrate(&event, "event").unwrap();
+        assert!(again.contains("1 entries are queued"), "{again}");
+        assert_eq!(queued(dir.path(), "cal").len(), 1);
+
+        crate::testing::drain(dir.path());
+        let reader = PimdirReader::open(dir.path()).unwrap();
+        assert!(reader.parked_actions().unwrap().is_empty());
+        assert!(
+            reader
+                .list_summaries(TIME_COLLECTION, None, 10)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(worktime(&event, &[])["seconds"], 5400);
+
+        let (landed, _) = migrate(&event, "event").unwrap();
+        assert_eq!(landed["kept"], 1, "{landed}");
+    }
+
+    /// A stop whose finished entry the owner parks keeps the entry
+    /// running where it was.
+    #[test]
+    fn a_parked_stop_keeps_the_running_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
+        let config = config(vec![(
+            "personal",
+            timed(account, TimeStrategy::Event, Some("cal"), dir.path()),
+        )]);
+        start(&config, "next-1", "09:00");
+        let uid = local_uid(dir.path());
+
+        stop(&config, "10:30");
+        assert!(running(&config).is_empty());
+
+        crate::testing::unread(dir.path(), "cal", &uid);
+        crate::testing::drain(dir.path());
+        let reader = PimdirReader::open(dir.path()).unwrap();
+        assert_eq!(reader.parked_actions().unwrap().len(), 1);
+        assert_eq!(running(&config), ["next-1"]);
+    }
+
+    /// A stop whose finished entry names a `UID` the calendar holds is
+    /// refused before it is staged, the entry still running.
+    #[test]
+    fn a_stop_onto_a_held_uid_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
+        let config = config(vec![(
+            "personal",
+            timed(account, TimeStrategy::Event, Some("cal"), dir.path()),
+        )]);
+        start(&config, "next-1", "09:00");
+        crate::testing::unread(dir.path(), "cal", &local_uid(dir.path()));
+
+        let err = StopCommand::try_parse_from(["stop"])
+            .unwrap()
+            .execute_at(
+                &mut Kept::default(),
+                crate::testing::scope(&config),
+                at("10:30"),
+            )
+            .unwrap_err();
+        assert_eq!(code_of(&err), Some(ErrorCode::Pimdir("item-duplicate")));
+        assert!(queued(dir.path(), "cal").is_empty());
+        assert_eq!(running(&config), ["next-1"]);
+    }
+
+    /// A stop under `journal` on pimdir stages the start superseding the
+    /// running entry, then the stop; the sync lands the pair.
+    #[test]
+    fn a_stop_into_a_pimdir_journal_lands_the_pair() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
+        let config = config(vec![(
+            "personal",
+            timed(account, TimeStrategy::Journal, Some("cal"), dir.path()),
+        )]);
+        start(&config, "next-1", "09:00");
+        stop(&config, "10:30");
+
+        assert!(running(&config).is_empty());
+        assert_eq!(queued(dir.path(), "cal").len(), 2);
+        assert_eq!(worktime(&config, &[])["seconds"], 5400);
+
+        crate::testing::drain(dir.path());
+        let reader = PimdirReader::open(dir.path()).unwrap();
+        assert!(reader.parked_actions().unwrap().is_empty());
+        assert!(
+            reader
+                .list_summaries(TIME_COLLECTION, None, 10)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(running(&config).is_empty());
+        assert_eq!(worktime(&config, &[])["seconds"], 5400);
+    }
+
+    /// A conversion between an event and a journal pair cannot ride one
+    /// superseding add, so into a pimdir calendar it is refused whole.
+    #[test]
+    fn a_conversion_into_a_pimdir_calendar_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
+        let config = config(vec![(
+            "personal",
+            timed(account, TimeStrategy::Local, Some("cal"), dir.path()),
+        )]);
+        start(&config, "next-1", "09:00");
+        stop(&config, "10:30");
+
+        let err = migrate(&config, "journal").unwrap_err().to_string();
+        assert!(err.contains("nothing was moved"), "{err}");
+        assert!(queued(dir.path(), "cal").is_empty());
+        assert_eq!(worktime(&config, &[])["seconds"], 5400);
+    }
+}
+
+#[cfg(all(feature = "vdir", feature = "pimdir"))]
+mod across {
+    use super::*;
+    use crate::{
+        config::TimeStrategy,
+        testing::{config, gtd_fixture, pimdir_account, timed, vdir_account, vdir_items},
+    };
+
+    /// An entry of a vdir directory cannot ride a superseding add into a
+    /// pimdir calendar, and its copy there would only be queued: the
+    /// migration is refused before anything is written.
+    #[test]
+    fn a_migration_from_outside_the_store_into_it_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let vdir = vdir_account(&home, &["tasks"]);
+        vdir_items(&home, "tasks", &gtd_fixture());
+        let store = dir.path().join("store");
+        let pimdir = pimdir_account(&store, &["cal"], &[]);
+
+        let mut vdir = timed(
+            vdir,
+            TimeStrategy::Local,
+            Some("cal"),
+            &dir.path().join("local"),
+        );
+        vdir.time.account = Some("store".into());
+        let config = config(vec![("personal", vdir), ("store", pimdir)]);
+
+        start(&config, "next-1", "09:00");
+        stop(&config, "10:30");
+
+        let mut printer = Kept::default();
+        let err = TimeMigrateCommand::try_parse_from(["migrate", "--to", "event"])
+            .unwrap()
+            .execute_at(&mut printer, crate::testing::scope(&config), at("22:00"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("nothing was moved"), "{err}");
+
+        let reader = io_pimdir::client::reader::PimdirReader::open(&store).unwrap();
+        assert!(reader.list_pending_actions().unwrap().is_empty());
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("local")).unwrap().count(),
+            1
+        );
+        assert_eq!(worktime(&config, &[])["seconds"], 5400);
     }
 }
 

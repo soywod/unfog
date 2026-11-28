@@ -1,6 +1,6 @@
 //! # Writer vectors
 //!
-//! pimdir's GTD writer vectors (vectors/gtd/writers.json), run against
+//! pimdir's GTD writer vectors (conventions/gtd/writers.json), run against
 //! unfog's writers: each case an input VTODO, an edit and the bytes the
 //! edit writes, so unfog and the Pimalaya app edit a task alike.
 //!
@@ -40,7 +40,7 @@ enum Outcome {
 fn directory() -> PathBuf {
     match std::env::var_os("UNFOG_PIMDIR_VECTORS") {
         Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../pimdir/vectors/gtd"),
+        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../pimdir/conventions/gtd"),
     }
 }
 

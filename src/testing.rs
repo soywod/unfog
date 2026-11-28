@@ -17,15 +17,17 @@ use crate::{
     scope::Scope,
 };
 
-/// A printer keeping every output as JSON.
+/// A printer keeping every output as JSON, and as the text it prints.
 #[derive(Default)]
 pub struct Kept {
     pub outputs: Vec<serde_json::Value>,
+    pub texts: Vec<String>,
 }
 
 impl Printer for Kept {
     fn out<T: fmt::Display + Serialize>(&mut self, data: T) -> Result<()> {
-        self.outputs.push(serde_json::to_value(data)?);
+        self.outputs.push(serde_json::to_value(&data)?);
+        self.texts.push(data.to_string());
         Ok(())
     }
 
@@ -38,6 +40,12 @@ impl Kept {
     /// The last output.
     pub fn last(&self) -> &serde_json::Value {
         self.outputs.last().expect("an output")
+    }
+
+    /// The text of the last output.
+    #[cfg(feature = "pimdir")]
+    pub fn last_text(&self) -> &str {
+        self.texts.last().expect("an output")
     }
 }
 
@@ -151,6 +159,70 @@ pub fn drain(root: &Path) {
         .unwrap()
         .for_source("caldav");
     owner.drain().unwrap();
+}
+
+/// Stages into `collection` of the store at `root` an add of `body` past
+/// the duplicate check, as a producer without it does: an add of a `UID`
+/// the collection holds, which the owner parks.
+#[cfg(feature = "pimdir")]
+pub fn stage_unchecked(root: &Path, collection: &str, body: &str) {
+    use io_pimdir::{
+        client::producer::PimdirProducer, codec::PimdirAction, placement::PimdirFlags,
+        summary::calendar::derive,
+    };
+
+    let mut producer = PimdirProducer::open(root, "test").unwrap();
+    let object = producer.stage_body(body.as_bytes()).unwrap();
+    let action = PimdirAction::Add {
+        link_id: Some(derive(body.as_bytes()).link_id),
+        flags: PimdirFlags::default(),
+        object: Some(object.hash.clone()),
+        supersedes: None,
+    };
+    producer
+        .enqueue(collection, &action, Some(&object))
+        .unwrap();
+}
+
+/// A sync landing in `collection` of the store at `root` an item its
+/// server holds under `uid`, its body not downloaded yet: a create of
+/// that `UID` is refused before it is staged, and parked by the owner
+/// when staged before the sync.
+#[cfg(feature = "pimdir")]
+pub fn unread(root: &Path, collection: &str, uid: &str) {
+    use io_pimdir::{
+        change::PimdirWriteOp,
+        collection::PimdirCollectionId,
+        placement::{
+            PimdirBase, PimdirFlags, PimdirHandle, PimdirLevel, PimdirLinkId, PimdirPlacement,
+            PimdirStatus,
+        },
+    };
+
+    let mut store = io_pimdir::client::PimdirStore::open(root)
+        .unwrap()
+        .for_source("caldav");
+    store
+        .write(vec![PimdirWriteOp::UpsertPlacement(PimdirPlacement {
+            sort_key: Default::default(),
+            collection: PimdirCollectionId(collection.into()),
+            handle: PimdirHandle(format!("{uid}.ics")),
+            link_id: Some(PimdirLinkId(uid.into())),
+            object: None,
+            level: PimdirLevel::Meta,
+            summary: None,
+            flags: PimdirFlags::default(),
+            status: PimdirStatus::Clean,
+            conflict_revision: None,
+            conflict_object: None,
+            base: Some(PimdirBase {
+                flags: PimdirFlags::default(),
+                revision: None,
+                object: None,
+            }),
+            origin: None,
+        })])
+        .unwrap();
 }
 
 /// Sets the time options of an account.

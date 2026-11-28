@@ -65,9 +65,11 @@ url = { version = "2.5", features = ["serde"] }
 [patch.crates-io]
 # NOTE: unreleased revisions, the set the Pimalaya Android client builds, to
 # be replaced by released versions.
-ical-rs = { git = "https://github.com/pimalaya/ical", rev = "caa14225152a7aff6d8c86cef1f95e800dd77d20" }
+ical-rs = { git = "https://github.com/pimalaya/ical", rev = "99b92736a6a076c72936fac29c9b85a5168e4c2f" }
 #io-gcal = { git = "https://github.com/pimalaya/io-gcal", rev = "90537616dd6d7659c6bfe81df9b4a1428e143f06" }
 io-http = { git = "https://github.com/pimalaya/io-http", rev = "e1815307771c1ec65a86b77256d46c33241d3038" }
 #io-msgraph = { git = "https://github.com/pimalaya/io-msgraph", rev = "2ae26370aefa671c16316dbad98107634436bce6" }
-io-pimdir = { git = "https://github.com/pimalaya/io-pimdir", rev = "8907303902a8d159ad40d27934de802c3afa7d24" }
+# NOTE: temporary, the local checkout until the io-pimdir changes of
+# 2026-10-30 are pushed, then it returns to a git rev.
+io-pimdir = { path = "../io-pimdir" }
 pimalaya-cli = { git = "https://github.com/pimalaya/cli", rev = "55b66933950f02541892407667e5e0b254245871" }

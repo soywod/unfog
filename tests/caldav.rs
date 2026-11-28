@@ -225,7 +225,9 @@ fn a_strategy_round_trips(strategy: &str, component: &str) {
     let _serial = common::serial();
     let server = Server::from_env();
     if server.borrowed.is_some() {
-        eprintln!("skipped: one borrowed calendar, and this needs a time calendar beside the tasks");
+        eprintln!(
+            "skipped: one borrowed calendar, and this needs a time calendar beside the tasks"
+        );
         return;
     }
     let tasks = server.scratch(&["VTODO"]);

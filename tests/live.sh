@@ -2,7 +2,7 @@
 # Run the CalDAV suite (tests/caldav.rs) against a live provider, through
 # the guard proxy (tests/live-guard.py).
 #
-#   tests/live.sh fastmail|posteo [cargo test filter...]
+#   tests/live.sh fastmail [cargo test filter...]
 #
 # The provider is reached only through a local reverse proxy that refuses
 # every request outside the run's scratch collections (`unfog-e2e-<run>-<n>`)
@@ -12,7 +12,7 @@
 # run. Credentials come from pass into variables and files of mode 0600 in a
 # private temporary directory, never onto a command line or into the output.
 #
-# A provider refusing MKCALENDAR (Posteo) lends one calendar instead,
+# A provider refusing MKCALENDAR lends one calendar instead,
 # UNFOG_E2E_CALENDAR naming its id under the home: the suite runs inside it
 # the tests one calendar serves and skips the others, each test removes the
 # items it added, and the guard keeps the calendar itself and every item it
@@ -22,7 +22,7 @@
 
 set -euo pipefail
 
-provider=${1:?usage: tests/live.sh fastmail|posteo [filter...]}
+provider=${1:?usage: tests/live.sh fastmail [filter...]}
 shift
 
 case $provider in
@@ -31,15 +31,6 @@ fastmail)
     entry=/dav/
     user_command="printf pimalaya@fastmail.org"
     password_command="pass show pimalaya/fastmail-webdav | head -n1"
-    ;;
-posteo)
-    upstream=https://posteo.de:8443
-    entry=/
-    user_command="pass show posteo/email | head -n1"
-    password_command="pass show pimalaya/posteo | head -n1"
-    # NOTE: Posteo refuses MKCALENDAR; the run borrows the one calendar the
-    # account lends it, by its id under the home, and nothing else.
-    : "${UNFOG_E2E_CALENDAR:?posteo needs UNFOG_E2E_CALENDAR, the lent calendar id}"
     ;;
 *)
     echo "unknown provider $provider" >&2

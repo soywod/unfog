@@ -828,9 +828,10 @@ dependencies = [
 [[package]]
 name = "ical-rs"
 version = "0.6.1"
-source = "git+https://github.com/pimalaya/ical?rev=caa14225152a7aff6d8c86cef1f95e800dd77d20#caa14225152a7aff6d8c86cef1f95e800dd77d20"
+source = "git+https://github.com/pimalaya/ical?rev=99b92736a6a076c72936fac29c9b85a5168e4c2f#99b92736a6a076c72936fac29c9b85a5168e4c2f"
 dependencies = [
  "jiff",
+ "jiff-tzdb",
  "memchr",
 ]
 
@@ -1018,15 +1019,16 @@ dependencies = [
 [[package]]
 name = "io-pimdir"
 version = "0.8.0"
-source = "git+https://github.com/pimalaya/io-pimdir?rev=8907303902a8d159ad40d27934de802c3afa7d24#8907303902a8d159ad40d27934de802c3afa7d24"
 dependencies = [
  "blake3",
+ "encoding_rs",
  "fs4",
+ "jiff",
  "log",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
- "sha2",
 ]
 
 [[package]]
@@ -1243,9 +1245,9 @@ dependencies = [
 
 [[package]]
 name = "libsqlite3-sys"
-version = "0.38.2"
+version = "0.39.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1d20bef17f513b9b3004532233187769cd072d790971f4e4da0e346eb6401e8"
+checksum = "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3"
 dependencies = [
  "cc",
  "pkg-config",
@@ -1733,9 +1735,9 @@ checksum = "323c417e1d9665a65b263ec744ba09030cfb277e9daa0b018a4ab62e57bc8189"
 
 [[package]]
 name = "rusqlite"
-version = "0.40.2"
+version = "0.41.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "23f2a97da3e3873c73cb2a2e71b35c40ff95e0b1eefa8d72d8499a6928c3b5b3"
+checksum = "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594"
 dependencies = [
  "bitflags 2.13.2",
  "fallible-iterator",

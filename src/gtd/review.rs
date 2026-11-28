@@ -15,7 +15,7 @@ use serde::Serialize;
 use crate::{
     gtd::view::{GtdViewArgs, GtdViewOutput, GtdViewRow, view_at},
     scope::Scope,
-    shared::task::gtd::GtdView,
+    shared::{item::ParkedAction, task::gtd::GtdView},
 };
 
 /// How many days a task waits before the review asks to chase it.
@@ -23,7 +23,8 @@ const LONG_WAIT_DAYS: i64 = 14;
 
 /// Walk the weekly review: how many tasks each view holds, then the
 /// Inbox, Next, Waiting and Someday in turn, then the waiting tasks
-/// waiting over two weeks and those whose message got a reply.
+/// waiting over two weeks and those whose message got a reply, then the
+/// writes a pimdir store's sync parked, which never happened.
 ///
 /// The scope is listed once for the whole review. A reply is found on
 /// pimdir, where a task captured from a message (`ATTACH:mid:`) meets a
@@ -31,7 +32,9 @@ const LONG_WAIT_DAYS: i64 = 14;
 ///
 /// JSON output: `{"counts": {"inbox", "next", "waiting", "someday"},
 /// "views": [<the output of each view>], "waitingLong": [...],
-/// "replied": [...]}`, the last two rows of the Waiting view.
+/// "replied": [...], "parked": [{"account", "row", "tasklist", "action",
+/// "createdAt", "error"}]}`, `waitingLong` and `replied` rows of the
+/// Waiting view.
 #[derive(Debug, Parser)]
 pub struct ReviewCommand {
     #[command(flatten)]
@@ -76,6 +79,22 @@ impl ReviewCommand {
             .collect();
 
         let replied = replied(&mut scope, &waiting)?;
+        let mut parked = Vec::new();
+
+        for index in 0..scope.accounts.len() {
+            if scope.accounts[index].extra {
+                continue;
+            }
+
+            let account = scope.name(index).to_owned();
+
+            for action in scope.client(index).parked()? {
+                parked.push(ReviewParked {
+                    account: account.clone(),
+                    action,
+                });
+            }
+        }
 
         printer.out(ReviewOutput {
             counts: ReviewCounts {
@@ -87,6 +106,7 @@ impl ReviewCommand {
             views,
             waiting_long,
             replied,
+            parked,
         })
     }
 }
@@ -147,6 +167,20 @@ pub struct ReviewOutput {
     pub waiting_long: Vec<GtdViewRow>,
     /// The waiting tasks whose message got a reply.
     pub replied: Vec<GtdViewRow>,
+    /// The writes to the tasklists of the scope a pimdir store's sync
+    /// parked: never applied nor pushed.
+    pub parked: Vec<ReviewParked>,
+}
+
+/// A parked write, with the account whose tasklist it was for.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewParked {
+    /// The account.
+    pub account: String,
+    /// The write.
+    #[serde(flatten)]
+    pub action: ParkedAction,
 }
 
 impl fmt::Display for ReviewOutput {
@@ -195,6 +229,25 @@ impl fmt::Display for ReviewOutput {
                 };
                 writeln!(f, "  {} {}{contacts}", row.short_id, row.task.summary)?;
             }
+        }
+
+        if self.parked.is_empty() {
+            return Ok(());
+        }
+
+        writeln!(f)?;
+        writeln!(
+            f,
+            "Parked by the sync, so never applied: see unfog pimdir status"
+        )?;
+
+        for parked in &self.parked {
+            let action = &parked.action;
+            writeln!(
+                f,
+                "  {} into {} of {}: {}",
+                action.action, action.tasklist, parked.account, action.error
+            )?;
         }
 
         Ok(())

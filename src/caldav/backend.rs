@@ -128,7 +128,7 @@ impl CaldavBackend {
             .with_context(|| format!("Read item `{item_id}` from calendar `{tasklist_id}`"))?;
 
         Ok(TaskItem {
-            id: item_id.to_owned(),
+            id: Some(item_id.to_owned()),
             tasklist_id: tasklist_id.to_owned(),
             etag: body.etag,
             contents: body.data,
@@ -273,7 +273,7 @@ fn tasklist_from(calendar: CaldavCalendar) -> Tasklist {
 /// Projects a CalDAV multistatus entry onto the shared [`TaskItem`].
 fn item_from(tasklist_id: &str, entry: CaldavItemEntry) -> TaskItem {
     TaskItem {
-        id: entry.id,
+        id: Some(entry.id),
         tasklist_id: tasklist_id.to_owned(),
         etag: entry.etag,
         contents: entry.data,

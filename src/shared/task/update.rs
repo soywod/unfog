@@ -81,8 +81,10 @@ impl TaskUpdateCommand {
         // being changed from, so an edit that took a minute cannot
         // silently overwrite a write that landed during it.
         let (found, item) = scope.locate(&self.task, self.tasklist.id.as_deref())?;
+        let id = item.handle()?.to_owned();
         let tasklist_id = found.tasklist;
         let client = scope.client(found.account);
+        let queued = client.queues_writes();
 
         let base = match &self.ical {
             Some(source) => read_source(source)?,
@@ -94,9 +96,9 @@ impl TaskUpdateCommand {
 
         if !self.composer.interactive {
             let contents = revise(&seed, now())?;
-            client.update_item(&tasklist_id, &item.id, contents, if_match.as_deref())?;
+            client.update_item(&tasklist_id, &id, contents, if_match.as_deref())?;
 
-            return printer.out(TaskUpdateOutput::Applied(TaskUpdatedOutput { id: item.id }));
+            return printer.out(TaskUpdateOutput::Applied(TaskUpdatedOutput { id, queued }));
         }
 
         let composer = IcalComposer {
@@ -113,12 +115,12 @@ impl TaskUpdateCommand {
         };
 
         let updated = revise(&draft.contents, now()).and_then(|contents| {
-            client.update_item(&tasklist_id, &item.id, contents, if_match.as_deref())
+            client.update_item(&tasklist_id, &id, contents, if_match.as_deref())
         });
 
         draft.finish(updated)?;
 
-        printer.out(TaskUpdateOutput::Applied(TaskUpdatedOutput { id: item.id }))
+        printer.out(TaskUpdateOutput::Applied(TaskUpdatedOutput { id, queued }))
     }
 }
 
@@ -152,11 +154,18 @@ impl fmt::Display for TaskUpdateOutput {
 pub struct TaskUpdatedOutput {
     /// Backend-specific identifier of the updated task.
     pub id: String,
+    /// Whether the write was queued for a sync rather than made, which
+    /// only the wording tells.
+    #[serde(skip)]
+    pub queued: bool,
 }
 
 impl fmt::Display for TaskUpdatedOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Task `{}` successfully updated", self.id)
+        match self.queued {
+            true => writeln!(f, "Task `{}` queued for update by the next sync", self.id),
+            false => writeln!(f, "Task `{}` successfully updated", self.id),
+        }
     }
 }
 

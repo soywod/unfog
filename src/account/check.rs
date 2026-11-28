@@ -135,12 +135,21 @@ fn check_vdir(config: crate::config::VdirConfig) -> Result<()> {
     Ok(())
 }
 
-/// Opening the store is the check: it creates the index when absent and
-/// fails loudly when the path is not a usable store.
+/// Opens the store as a reader, which creates nothing, so a path holding
+/// no store, or one this build cannot read, fails it; then probes a
+/// producer, which takes and releases the staging lock and the database's
+/// write lock without writing anything, so a store a write cannot reach
+/// fails here rather than on the first write.
 #[cfg(feature = "pimdir")]
 fn check_pimdir(config: crate::config::PimdirConfig) -> Result<()> {
-    crate::pimdir::client::PimdirClient::new(config)?;
-    Ok(())
+    use anyhow::Context;
+
+    let root = config.root.clone();
+    crate::pimdir::client::PimdirClient::new(config)?
+        .producer()?
+        .probe()
+        .map_err(crate::error::pimdir)
+        .with_context(|| format!("Probe pimdir store `{}` as a producer", root.display()))
 }
 
 /// Connecting and resolving the calendar home-set exercises DNS,
@@ -202,5 +211,55 @@ impl fmt::Display for AccountCheckOutput {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(all(test, feature = "pimdir"))]
+mod tests {
+    use std::fs::{self, OpenOptions};
+
+    use io_pimdir::client::PimdirStore;
+    use pimalaya_cli::error::code_of;
+
+    use crate::{account::check::check_pimdir, config::PimdirConfig, error::ErrorCode};
+
+    /// A collector holding the staging lock fails the check at once with
+    /// `store-busy`, a store the reader opens being one a write may still
+    /// not reach, and the check stages nothing into the blob tree.
+    #[test]
+    fn a_held_staging_lock_fails_the_check_as_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        PimdirStore::open(dir.path())
+            .unwrap()
+            .ensure_collection("tasks", "text/calendar")
+            .unwrap();
+        let collector = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.path().join("objects.lock"))
+            .unwrap();
+        collector.try_lock().unwrap();
+
+        let config = PimdirConfig {
+            root: dir.path().to_path_buf(),
+            account: None,
+        };
+        let err = check_pimdir(config.clone()).unwrap_err();
+        assert_eq!(
+            code_of(&err),
+            Some(ErrorCode::Pimdir("store-busy")),
+            "{err:#}"
+        );
+
+        drop(collector);
+        check_pimdir(config).unwrap();
+
+        let objects = dir.path().join("objects");
+        let left: Vec<_> = match fs::read_dir(&objects) {
+            Ok(entries) => entries.map(|entry| entry.unwrap().path()).collect(),
+            Err(_) => Vec::new(),
+        };
+        assert!(left.is_empty(), "{left:?}");
     }
 }

@@ -40,7 +40,7 @@ impl TaskReadCommand {
         let (_, item) = scope.locate(&self.task, self.tasklist.id.as_deref())?;
 
         let Some(task) = Task::project(&item).into_iter().next() else {
-            bail!("Item `{}` holds no VTODO", item.id);
+            bail!("Task `{}` holds no VTODO", self.task);
         };
 
         let contents = String::from_utf8_lossy(&item.contents).into_owned();
@@ -77,7 +77,14 @@ impl fmt::Display for TaskReadOutput {
             _ => Ok(()),
         };
 
-        line("Id", Some(&task.id))?;
+        line(
+            "Id",
+            Some(
+                task.id
+                    .as_deref()
+                    .unwrap_or("none, queued for the next sync"),
+            ),
+        )?;
         line("UID", Some(&task.uid))?;
         line("Summary", Some(&task.summary))?;
         line("Status", task.status.as_deref())?;

@@ -8,11 +8,13 @@
 //! a data-loss error. Its kind answers from the typed summary the store
 //! keeps beside the row (pimdir STORAGE Annex A).
 //!
-//! Writes append one action to the store's queue (pimdir SPEC 15.1):
-//! the body reaches the blob tree first, then the row pinning it. The
-//! owner, a sync, derives the summary from that body, applies and
-//! pushes it, while the reader folds the pending queue over its reads
-//! so a staged change shows before that.
+//! Writes append one action to the store's queue (pimdir STORAGE
+//! §15.1): one producer gates it with the body in hand, then writes the
+//! body and the row pinning it under its staging lock (§8), so a
+//! refused write leaves nothing behind. The owner, a sync, derives the
+//! summary from that body, applies and pushes it, while the reader folds
+//! the pending queue over its reads so a staged change shows before
+//! that.
 //!
 //! Collections come from the sync, so the collection verbs (create,
 //! delete) are not served here: a cache does not invent collections its
@@ -21,19 +23,20 @@
 //! Ids are the store's public `seq`, stable across every collection an
 //! item is filed in, never the internal link id.
 
-use std::{io::Write, ops::ControlFlow, path::PathBuf};
+use std::{ops::ControlFlow, path::PathBuf};
 
 use anyhow::{Result, anyhow, bail};
 use ical::component::IcalComponentKind;
 use io_pimdir::{
-    capability::CALENDAR_SCHEDULING,
+    capability::{CALENDAR_SCHEDULING, PimdirPartial},
     client::{
         PimdirError, TIME_COLLECTION,
+        producer::PimdirProducer,
         reader::{PimdirCollection, PimdirItem},
     },
     codec::{PimdirAction, PimdirSupersedes},
     collection::PimdirCollectionId,
-    object::PimdirObject,
+    object::PimdirHash,
     placement::PimdirFlags,
     summary::{
         PimdirSummary,
@@ -47,14 +50,14 @@ use pimalaya_config::toml::TomlConfig;
 use crate::{
     cli::load_config,
     config::PimdirConfig,
-    error::ErrorCode,
+    error::{self, ErrorCode},
     pimdir::{
         client::PimdirClient,
         status::{PimdirCalendarStatus, PimdirStatusOutput},
     },
     shared::{
         ical::holds_kind,
-        item::{TaskItem, TaskItemQuery},
+        item::{ParkedAction, TaskItem, TaskItemQuery},
         task::Task,
         tasklist::Tasklist,
     },
@@ -62,9 +65,6 @@ use crate::{
 
 /// The media type a pimdir collection carries to be a calendar.
 const CALENDAR_KIND: &str = "text/calendar";
-
-/// The prefix of a queued create's handle, its action id following.
-const PENDING_PREFIX: &str = "q";
 
 /// How many items to pull per keyset page when scanning a collection.
 #[cfg(not(test))]
@@ -118,7 +118,12 @@ impl PimdirBackend {
     pub fn list_tasklists(&mut self) -> Result<Vec<Tasklist>> {
         let mut collections = Vec::new();
         for collection in self.calendar_collections()? {
-            if self.client.reader.accepts_vtodo(&collection.id)? {
+            if self
+                .client
+                .reader
+                .accepts_vtodo(&collection.id)
+                .map_err(error::pimdir)?
+            {
                 collections.push(collection);
             }
         }
@@ -144,7 +149,7 @@ impl PimdirBackend {
 
     /// Refuses to create a tasklist.
     ///
-    /// Declaring a collection is an owner write (pimdir SPEC 8) and
+    /// Declaring a collection is an owner write (pimdir STORAGE §8) and
     /// this backend is a producer, and a collection no sync knows about
     /// is one no sync would carry.
     pub fn create_tasklist(
@@ -299,7 +304,7 @@ impl PimdirBackend {
 
     /// Which of the `Message-ID`s `mids` a mail of the store replies to.
     pub fn replied(&mut self, mids: &[String]) -> Result<Vec<String>> {
-        Ok(self.client.reader.replied(mids)?)
+        self.client.reader.replied(mids).map_err(error::pimdir)
     }
 
     /// Reads one item's bytes from its content-addressed blob.
@@ -327,7 +332,7 @@ impl PimdirBackend {
         })?;
 
         Ok(TaskItem {
-            id: stored.seq.to_string(),
+            id: Some(stored.seq.to_string()),
             tasklist_id: tasklist_id.to_owned(),
             etag: Some(hash.0),
             contents,
@@ -361,7 +366,24 @@ impl PimdirBackend {
         if_match: Option<&str>,
     ) -> Result<String> {
         self.known_collection(from)?;
+        self.move_item_from_account(from, item_id, to, contents, if_match)
+    }
 
+    /// Stages a move into `to` of the item `item_id` of `from`, a
+    /// collection of another account of this same store, as
+    /// [`move_item`](Self::move_item) does within one account.
+    ///
+    /// Collection ids are store-wide (pimdir STORAGE §9.2), so the add this
+    /// account stages may supersede an item another account reads; `from`
+    /// is the source account's to vouch for, having listed the item.
+    pub fn move_item_from_account(
+        &mut self,
+        from: &str,
+        item_id: &str,
+        to: &str,
+        contents: Vec<u8>,
+        if_match: Option<&str>,
+    ) -> Result<String> {
         let stored = self.item(from, item_id)?;
         check_version(&stored, from, item_id, if_match)?;
 
@@ -384,17 +406,13 @@ impl PimdirBackend {
         self.known_collection(tasklist_id)?;
 
         let link_id = derive(&contents).link_id;
-        let hash = self.client.reader.hash(&contents);
 
-        let action = PimdirAction::Add {
+        self.stage(tasklist_id, &contents, |hash| PimdirAction::Add {
             link_id: Some(link_id.clone()),
             flags: PimdirFlags::default(),
             object: Some(hash),
             supersedes,
-        };
-
-        let object = self.stage_body(&contents)?;
-        self.enqueue(tasklist_id, &action, Some(&object))?;
+        })?;
 
         Ok(link_id.0)
     }
@@ -402,10 +420,14 @@ impl PimdirBackend {
     /// Stages a body replacement as an `update` the next sync pushes.
     ///
     /// `if_match` gates the staging on the item's version, the store's
-    /// hash of its body with the pending queue folded in. The engine
-    /// still three-way merges the update against the base body it
-    /// recorded at sync time: the gate is the caller's, the merge the
-    /// store's.
+    /// hash of its body with the pending queue folded in, and the update
+    /// states that version as the body it replaces (pimdir STORAGE
+    /// §15.3): the store's owner parks it if a sync replaced that body
+    /// before the queue drained, rather than overwrite a change the edit
+    /// never saw. With no `if_match` no body was read, and the update
+    /// applies over whatever the item holds. The engine still three-way
+    /// merges the update against the base body it recorded at sync time:
+    /// the gate is the caller's, the merge the store's.
     pub fn update_item(
         &mut self,
         tasklist_id: &str,
@@ -416,15 +438,16 @@ impl PimdirBackend {
         self.known_collection(tasklist_id)?;
 
         let stored = self.item(tasklist_id, item_id)?;
-        check_version(&stored, tasklist_id, item_id, if_match)?;
+        let read = check_version(&stored, tasklist_id, item_id, if_match)?;
 
-        let action = PimdirAction::Update {
-            seq: stored.seq,
-            object: self.client.reader.hash(&contents),
-        };
+        let seq = stored.seq;
+        self.stage(tasklist_id, &contents, |object| PimdirAction::Update {
+            seq,
+            object,
+            if_match: read,
+        })?;
 
-        let object = self.stage_body(&contents)?;
-        self.enqueue(tasklist_id, &action, Some(&object))
+        Ok(())
     }
 
     /// Stages a `remove` action: a tombstone, then a server-side delete.
@@ -440,14 +463,15 @@ impl PimdirBackend {
 
         let stored = self.item(tasklist_id, item_id)?;
         check_version(&stored, tasklist_id, item_id, if_match)?;
-        let seq = stored.seq;
-        self.enqueue(tasklist_id, &PimdirAction::Remove { seq }, None)
+        let action = PimdirAction::Remove { seq: stored.seq };
+        enqueue(&mut self.client.producer()?, tasklist_id, &action)
     }
 
-    /// Collects the accounts and per-calendar hydration state that
-    /// `pimdir status` reports.
+    /// Collects the accounts, the per-calendar hydration state and the
+    /// parked writes that `pimdir status` reports.
     pub fn status(&mut self) -> Result<PimdirStatusOutput> {
-        let accounts = self.client.reader.list_accounts()?;
+        let accounts = self.client.reader.list_accounts().map_err(error::pimdir)?;
+        let parked = self.parked()?;
         let mut calendars = Vec::new();
 
         for collection in self.calendar_collections()? {
@@ -457,7 +481,15 @@ impl PimdirBackend {
                 hydrated += usize::from(item.object.is_some());
                 Ok(ControlFlow::Continue(()))
             })?;
-            let queued = self.client.reader.count_pending_creates(&collection.id)?;
+            let queued = self
+                .client
+                .reader
+                .count_pending_creates(&collection.id)
+                .map_err(error::pimdir)?;
+            let parked_here = parked
+                .iter()
+                .filter(|parked| parked.tasklist == collection.id)
+                .count();
 
             calendars.push(PimdirCalendarStatus {
                 name: if collection.name.is_empty() {
@@ -469,6 +501,7 @@ impl PimdirBackend {
                 total,
                 hydrated,
                 queued,
+                parked: parked_here,
             });
         }
 
@@ -478,21 +511,49 @@ impl PimdirBackend {
             account: self.client.account.clone(),
             accounts,
             calendars,
+            parked,
         })
+    }
+
+    /// The writes to this account's calendars the store's owner parked
+    /// (pimdir STORAGE §15.2), in queue order.
+    pub fn parked(&self) -> Result<Vec<ParkedAction>> {
+        let ids: Vec<String> = self
+            .calendar_collections()?
+            .into_iter()
+            .map(|collection| collection.id)
+            .collect();
+
+        Ok(self
+            .client
+            .reader
+            .parked_actions()
+            .map_err(error::pimdir)?
+            .into_iter()
+            .filter(|parked| ids.contains(&parked.collection))
+            .map(|parked| ParkedAction {
+                row: parked.id,
+                tasklist: parked.collection,
+                action: parked.action,
+                created_at: parked.created_at,
+                error: parked.error,
+            })
+            .collect())
     }
 
     /// The store's calendar collections.
     ///
     /// Narrowed to the configured account when the store groups several
-    /// (pimdir SPEC 9.2).
+    /// (pimdir STORAGE §9.2).
     fn calendar_collections(&self) -> Result<Vec<PimdirCollection>> {
         let collections = match self.client.account.as_deref() {
             Some(account) => self
                 .client
                 .reader
-                .list_collections_by_account(Some(account))?,
-            None => self.client.reader.list_collections()?,
-        };
+                .list_collections_by_account(Some(account)),
+            None => self.client.reader.list_collections(),
+        }
+        .map_err(error::pimdir)?;
 
         // NOTE: the local time collection holds time entries, never tasks,
         // and is the time strategy's to read (pimdir STORAGE §14.3).
@@ -540,11 +601,15 @@ impl PimdirBackend {
         let mut cursor: Option<(String, i64)> = None;
 
         loop {
-            let batch = self.client.reader.list_summaries(
-                tasklist_id,
-                cursor.as_ref().map(|(key, seq)| (key.as_str(), *seq)),
-                SCAN_BATCH,
-            )?;
+            let batch = self
+                .client
+                .reader
+                .list_summaries(
+                    tasklist_id,
+                    cursor.as_ref().map(|(key, seq)| (key.as_str(), *seq)),
+                    SCAN_BATCH,
+                )
+                .map_err(error::pimdir)?;
             let count = batch.len();
 
             if let Some(last) = batch.last() {
@@ -573,7 +638,8 @@ impl PimdirBackend {
         Ok(self
             .client
             .reader
-            .list_pending_actions()?
+            .list_pending_actions()
+            .map_err(error::pimdir)?
             .into_iter()
             .filter_map(|pending| match pending.action {
                 PimdirAction::Update { seq, .. } => Some(seq),
@@ -589,7 +655,8 @@ impl PimdirBackend {
         Ok(self
             .client
             .reader
-            .list_pending_actions()?
+            .list_pending_actions()
+            .map_err(error::pimdir)?
             .into_iter()
             .filter_map(|pending| match pending.action {
                 PimdirAction::Add {
@@ -601,14 +668,21 @@ impl PimdirBackend {
             .collect())
     }
 
-    /// The creates a collection has queued, each listed under the handle
-    /// `q<action id>` with no version: an item the next sync pushes, shown
-    /// before it is applied so a capture is seen at once. A create whose
-    /// body is gone is passed over.
+    /// The creates a collection has queued, each listed with no id and no
+    /// version: an item the next sync pushes, shown before it is applied
+    /// so a capture is seen at once. It has no public `seq` until the
+    /// owner applies it, and no placeholder stands in for one. A create
+    /// whose body is gone is passed over.
     fn pending(&self, tasklist_id: &str) -> Result<Vec<TaskItem>> {
         let mut items = Vec::new();
 
-        for pending in self.client.reader.pending_creates(tasklist_id)? {
+        let pending = self
+            .client
+            .reader
+            .pending_creates(tasklist_id)
+            .map_err(error::pimdir)?;
+
+        for pending in pending {
             let PimdirAction::Add {
                 object: Some(hash), ..
             } = &pending.action
@@ -625,7 +699,7 @@ impl PimdirBackend {
             };
 
             items.push(TaskItem {
-                id: format!("{PENDING_PREFIX}{}", pending.id),
+                id: None,
                 tasklist_id: tasklist_id.to_owned(),
                 etag: None,
                 contents,
@@ -639,29 +713,15 @@ impl PimdirBackend {
     ///
     /// Anything non-numeric is the internal link id or a mistyped
     /// value, and saying so beats a lookup that silently finds nothing.
-    /// A queued create's handle is refused with its own code: it has no
-    /// row to read or edit until a sync applies it.
     fn item(&self, tasklist_id: &str, item_id: &str) -> Result<PimdirItem> {
-        if let Some(id) = item_id.strip_prefix(PENDING_PREFIX)
-            && id.parse::<i64>().is_ok()
-        {
-            return Err(CodedError::new(
-                ErrorCode::PendingAdd,
-                format!(
-                    "Item `{item_id}` in tasklist `{tasklist_id}` is a create the next sync \
-                     pushes; run a sync, then edit it"
-                ),
-            )
-            .into());
-        }
-
         let seq = item_id.parse::<i64>().map_err(|_| {
             anyhow!("Invalid pimdir item id `{item_id}`: expected the number a listing showed")
         })?;
 
         self.client
             .reader
-            .get_item(tasklist_id, seq)?
+            .get_item(tasklist_id, seq)
+            .map_err(error::pimdir)?
             .ok_or_else(|| anyhow!("Item `{item_id}` not found in calendar `{tasklist_id}`"))
     }
 
@@ -687,74 +747,87 @@ impl PimdirBackend {
         };
 
         Ok(TaskItem {
-            id: stored.seq.to_string(),
+            id: Some(stored.seq.to_string()),
             tasklist_id: tasklist_id.to_owned(),
             etag: stored.object.as_ref().map(|hash| hash.0.clone()),
             contents,
         })
     }
 
-    /// Writes a body into the blob tree, returning the object it indexes.
+    /// Stages a body and appends the action naming it to a collection's
+    /// queue, as one step, logging and answering the partial supports the
+    /// capability gate passed it with, read with the body in hand.
     ///
-    /// Durable before anything references it (pimdir SPEC 14), so the
-    /// queue row appended next pins a body that is already there.
-    fn stage_body(&self, contents: &[u8]) -> Result<PimdirObject> {
-        // NOTE: the hash is the store's, from `store_meta.hash_algo`,
-        // never one this crate picks: a body named under another
-        // algorithm is one no read ever finds.
-        let hash = self.client.reader.hash(contents);
-        let mut writer = self.client.blobs.writer()?;
-        writer.write_all(contents)?;
-        let size = writer.commit(&hash)?;
-
-        Ok(PimdirObject {
-            hash,
-            size: size as usize,
-        })
-    }
-
-    /// Appends one action to a collection's queue.
-    ///
-    /// The producer is opened for this write and dropped with it.
-    fn enqueue(
+    /// The producer gates the action on the bytes in hand and, for an
+    /// `add`, refuses a link id the collection holds, live or queued
+    /// (pimdir STORAGE §15.3), before the body reaches the blob tree: a
+    /// refused write leaves nothing behind. Its shared staging lock, held
+    /// until the row pins the body, keeps a collector from unlinking it
+    /// in between (§8), and it hashes the body under the store's
+    /// algorithm and makes it durable before the row references it (§5).
+    fn stage(
         &mut self,
         tasklist_id: &str,
-        action: &PimdirAction,
-        object: Option<&PimdirObject>,
-    ) -> Result<()> {
-        let mut producer = self.client.producer()?;
-        let partials = producer.check(tasklist_id, action).map_err(staging_error)?;
-        producer
-            .enqueue(tasklist_id, action, object)
+        contents: &[u8],
+        action: impl FnOnce(PimdirHash) -> PimdirAction,
+    ) -> Result<Vec<PimdirPartial>> {
+        let enqueued = self
+            .client
+            .producer()?
+            .enqueue_with_body_checked(tasklist_id, contents, action)
             .map_err(staging_error)?;
 
-        for partial in &partials {
+        for partial in &enqueued.partial {
             warn!("{partial}");
         }
-        Ok(())
+        Ok(enqueued.partial)
     }
 }
 
-/// What a write the store refuses to stage reads as, naming the way out
-/// where there is one.
+/// Appends one action naming no body to a collection's queue through
+/// `producer`, after the capability gate, logging the partial supports it
+/// reports. The producer is the caller's, opened for this write and
+/// dropped with it.
+fn enqueue(producer: &mut PimdirProducer, tasklist_id: &str, action: &PimdirAction) -> Result<()> {
+    let partials = producer.check(tasklist_id, action).map_err(staging_error)?;
+
+    producer
+        .enqueue(tasklist_id, action, None)
+        .map_err(staging_error)?;
+
+    for partial in &partials {
+        warn!("{partial}");
+    }
+    Ok(())
+}
+
+/// What a write the store refuses to stage reads as, carrying the store's
+/// code and naming the way out where there is one.
 fn staging_error(err: PimdirError) -> anyhow::Error {
+    let code = ErrorCode::Pimdir(err.code());
+
     match err {
         PimdirError::Unsupported(refusal) if refusal.capability == CALENDAR_SCHEDULING => {
-            anyhow!(
-                "Stage the pimdir action: {refusal}; to write it without notifying \
-                 anyone, first mark its ORGANIZER and ATTENDEE with \
-                 SCHEDULE-AGENT=NONE"
+            CodedError::new(
+                code,
+                format!(
+                    "{refusal}; to write it without notifying anyone, first mark its \
+                     ORGANIZER and ATTENDEE with SCHEDULE-AGENT=NONE"
+                ),
             )
+            .into()
         }
-        err => anyhow!("Stage the pimdir action: {err}"),
+        err => error::pimdir(err),
     }
+    .context("Stage the pimdir action")
 }
 
 /// How the refusal of a write whose `--if-match` names a version the
 /// item no longer has starts, a prefix callers may match on.
 pub const PRECONDITION_FAILED: &str = "Precondition failed";
 
-/// Fails unless `if_match` names the item's current version.
+/// Fails unless `if_match` names the item's current version, answering
+/// the version it matched, `None` with no `if_match`.
 ///
 /// The version is the store's hash of the item's body, the pending
 /// queue folded in: the `etag` a read or a listing reports. An item
@@ -765,15 +838,15 @@ fn check_version(
     tasklist_id: &str,
     item_id: &str,
     if_match: Option<&str>,
-) -> Result<()> {
+) -> Result<Option<PimdirHash>> {
     let Some(expected) = if_match else {
-        return Ok(());
+        return Ok(None);
     };
     let expected = expected.trim().trim_matches('"');
     let current = stored.object.as_ref().map(|hash| hash.0.as_str());
 
     if current == Some(expected) {
-        return Ok(());
+        return Ok(stored.object.clone());
     }
 
     Err(CodedError::new(
@@ -901,7 +974,7 @@ fn is_kind(item: &TaskItem, stored: &PimdirItem, kind: IcalComponentKind) -> boo
 /// the sync has not downloaded yet.
 fn task_from_summary(seq: i64, summary: &PimdirTaskSummary) -> Task {
     Task {
-        id: seq.to_string(),
+        id: Some(seq.to_string()),
         uid: summary.uid.clone().unwrap_or_default(),
         summary: summary.summary.clone(),
         start: summary.dtstart.as_ref().map(|time| time.value.clone()),
@@ -945,7 +1018,7 @@ mod tests {
     use io_pimdir::{client::reader::PimdirItem, placement::PimdirFlags, summary::PimdirSummary};
 
     /// The tasklist the server names the default carries the mark, read
-    /// from the role the sync engine recorded (pimdir STORAGE 14).
+    /// from the role the sync engine recorded (pimdir STORAGE §14).
     #[test]
     fn the_default_tasklist_is_the_one_its_store_marks() {
         let dir = tempfile::tempdir().unwrap();
@@ -979,6 +1052,94 @@ mod tests {
                 ("caldav/team".into(), false)
             ]
         );
+    }
+
+    /// One CLI account reads one account of a store: a store grouping
+    /// several is refused with `pimdir.account` unset, naming them.
+    #[test]
+    fn a_store_of_several_accounts_needs_one_named() {
+        let dir = tempfile::tempdir().unwrap();
+        for (account, collection) in [("home", "home-cal"), ("work", "work-cal")] {
+            io_pimdir::client::PimdirStore::open(dir.path())
+                .unwrap()
+                .for_account(account)
+                .ensure_collection(collection, CALENDAR_KIND)
+                .unwrap();
+        }
+        let config = |account: Option<&str>| PimdirConfig {
+            root: dir.path().to_path_buf(),
+            account: account.map(Into::into),
+        };
+
+        let err = PimdirBackend::new(config(None)).err().unwrap();
+        let message = format!("{err:#}");
+        assert!(message.contains("`home`, `work`"), "{message}");
+        assert!(message.contains("pimdir.account"), "{message}");
+
+        let ids: Vec<String> = PimdirBackend::new(config(Some("work")))
+            .unwrap()
+            .list_tasklists()
+            .unwrap()
+            .into_iter()
+            .map(|tasklist| tasklist.id)
+            .collect();
+        assert_eq!(ids, ["work-cal"]);
+    }
+
+    /// A store that fails to open carries the store's code, and one that
+    /// exists is said to hold what deleting it would lose.
+    #[test]
+    fn a_store_failing_to_open_carries_its_code() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = || PimdirConfig {
+            root: dir.path().to_path_buf(),
+            account: None,
+        };
+
+        let absent = PimdirBackend::new(config()).err().unwrap();
+        assert_eq!(code_of(&absent), Some(ErrorCode::Pimdir("store-uncreated")));
+
+        std::fs::write(dir.path().join("pimdir.db"), "not a database").unwrap();
+        let broken = PimdirBackend::new(config()).err().unwrap();
+        assert_eq!(code_of(&broken), Some(ErrorCode::Pimdir("sql")));
+        let message = format!("{broken:#}");
+        assert!(message.contains("deleting it would lose"), "{message}");
+    }
+
+    /// A database another program wrote, here one declaring tables at
+    /// `user_version` 0, holds none of unfog's queued writes or time
+    /// entries, so its refusal does not say deleting it would lose them.
+    #[test]
+    fn a_foreign_database_is_not_said_to_hold_queued_writes() {
+        use std::{
+            fs::OpenOptions,
+            io::{Seek, SeekFrom, Write},
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        drop(io_pimdir::client::PimdirStore::open(dir.path()).unwrap());
+
+        // NOTE: SQLite keeps `PRAGMA user_version` big-endian at offset 60
+        // of the database header.
+        let mut db = OpenOptions::new()
+            .write(true)
+            .open(dir.path().join("pimdir.db"))
+            .unwrap();
+        db.seek(SeekFrom::Start(60)).unwrap();
+        db.write_all(&0u32.to_be_bytes()).unwrap();
+        drop(db);
+
+        let err = PimdirBackend::new(PimdirConfig {
+            root: dir.path().to_path_buf(),
+            account: None,
+        })
+        .err()
+        .unwrap();
+
+        assert_eq!(code_of(&err), Some(ErrorCode::Pimdir("store-foreign")));
+        let message = format!("{err:#}");
+        assert!(message.contains("not a pimdir store"), "{message}");
+        assert!(!message.contains("deleting it"), "{message}");
     }
 
     #[test]
@@ -1018,7 +1179,7 @@ mod tests {
     /// The shared view of an item the sync has not hydrated.
     fn undownloaded() -> TaskItem {
         TaskItem {
-            id: "1".into(),
+            id: Some("1".into()),
             tasklist_id: "personal".into(),
             etag: None,
             contents: Vec::new(),
@@ -1075,7 +1236,7 @@ mod tests {
             .list_items("cal", TaskItemQuery::default())
             .unwrap()
             .into_iter()
-            .map(|item| item.id)
+            .map(|item| item.id.unwrap())
             .collect();
 
         (dir, backend, ids)
@@ -1101,6 +1262,102 @@ mod tests {
         let moved = backend.get_item("cal", &ids[0]).unwrap().etag.unwrap();
         assert_ne!(moved, etag);
         assert_eq!(moved, backend.client.reader.hash(edited.as_bytes()).0);
+    }
+
+    /// A write the owner parks is counted on its calendar's row and
+    /// listed with why.
+    #[test]
+    fn a_parked_write_shows_in_the_status() {
+        let (dir, mut backend, _) = store(&[TASK]);
+        crate::testing::stage_unchecked(dir.path(), "cal", TASK);
+        crate::testing::drain(dir.path());
+
+        let status = backend.status().unwrap();
+        assert_eq!(status.calendars[0].parked, 1);
+        assert_eq!(status.parked.len(), 1);
+        assert_eq!(status.parked[0].tasklist, "cal");
+        assert_eq!(status.parked[0].action, "add");
+        assert!(!status.parked[0].error.is_empty());
+        assert!(status.to_string().contains("1 parked"), "{status}");
+    }
+
+    /// A create naming a `UID` the calendar holds, live or queued, is
+    /// refused before it is staged: the owner would park it, and the task
+    /// would never land.
+    #[test]
+    fn a_create_of_a_held_uid_is_refused_before_it_is_staged() {
+        let (_dir, mut backend, _) = store(&[TASK]);
+        let pending = |backend: &PimdirBackend| {
+            backend
+                .client
+                .producer()
+                .unwrap()
+                .pending_actions("cal")
+                .unwrap()
+                .len()
+        };
+
+        let live = backend.create_item("cal", TASK.into()).unwrap_err();
+        assert_eq!(pending(&backend), 0);
+
+        let other = TASK.replace("task@", "other@");
+        backend.create_item("cal", other.clone().into()).unwrap();
+        let queued = backend.create_item("cal", other.into()).unwrap_err();
+        assert_eq!(pending(&backend), 1);
+
+        for err in [live, queued] {
+            assert_eq!(code_of(&err), Some(ErrorCode::Pimdir("item-duplicate")));
+            assert!(format!("{err:#}").contains("already"), "{err:#}");
+        }
+    }
+
+    /// A partial support the body asks for, read by the gate with the
+    /// body in hand, is reported: a gate run before the body is written
+    /// reads none and passes the task as if nothing were asked.
+    #[test]
+    fn a_partial_support_the_body_asks_for_is_reported() {
+        use io_pimdir::{
+            capability::{CALENDAR, CALENDAR_SCHEDULING, PimdirCapability, PimdirSupport},
+            codec::PimdirAction,
+        };
+
+        let (dir, mut backend, _) = store(&[TASK]);
+        let mut owner = io_pimdir::client::PimdirStore::open(dir.path())
+            .unwrap()
+            .for_source("caldav");
+        let declaration: Vec<_> = CALENDAR
+            .iter()
+            .map(|name| PimdirCapability {
+                collection: None,
+                name: name.to_string(),
+                support: match *name == CALENDAR_SCHEDULING {
+                    true => PimdirSupport::Partial,
+                    false => PimdirSupport::Full,
+                },
+                detail: Some("no counter-proposals".into()),
+            })
+            .collect();
+        owner.declare("caldav", &declaration).unwrap();
+        drop(owner);
+
+        let assigned = TASK.replace("task@", "assigned@").replace(
+            "SUMMARY",
+            "ORGANIZER:mailto:alice@example.org\r\nATTENDEE:mailto:bob@example.org\r\nSUMMARY",
+        );
+        let partial = backend
+            .stage("cal", assigned.as_bytes(), |hash| PimdirAction::Add {
+                link_id: None,
+                flags: PimdirFlags::default(),
+                object: Some(hash),
+                supersedes: None,
+            })
+            .unwrap();
+
+        let named: Vec<(&str, &str)> = partial
+            .iter()
+            .map(|partial| (partial.source.as_str(), partial.capability.as_str()))
+            .collect();
+        assert_eq!(named, [("caldav", CALENDAR_SCHEDULING)]);
     }
 
     #[test]
@@ -1136,6 +1393,162 @@ mod tests {
             .unwrap();
         assert_eq!(pending(&backend), 1);
         assert!(backend.get_item("cal", &ids[0]).is_err());
+    }
+
+    /// A sync landing `body` in `cal` of the store at `root` as the server
+    /// item `task.ics`, its body downloaded: a first sync of it, or a
+    /// remote change a later one pulls.
+    fn synced(root: &std::path::Path, body: &str) {
+        use io_pimdir::{
+            change::PimdirWriteOp,
+            collection::PimdirCollectionId,
+            object::PimdirObject,
+            placement::{PimdirBase, PimdirHandle, PimdirPlacement, PimdirStatus},
+        };
+
+        let mut store = io_pimdir::client::PimdirStore::open(root)
+            .unwrap()
+            .for_source("caldav");
+        let hash = store.hash(body.as_bytes());
+        store
+            .write(vec![
+                PimdirWriteOp::StoreObject {
+                    object: PimdirObject {
+                        hash: hash.clone(),
+                        size: body.len(),
+                    },
+                    body: Some(body.as_bytes().to_vec()),
+                },
+                PimdirWriteOp::UpsertPlacement(PimdirPlacement {
+                    sort_key: Default::default(),
+                    collection: PimdirCollectionId("cal".into()),
+                    handle: PimdirHandle("task.ics".into()),
+                    link_id: Some(PimdirLinkId("task@example.org".into())),
+                    object: Some(hash.clone()),
+                    level: PimdirLevel::Full,
+                    summary: None,
+                    flags: PimdirFlags::default(),
+                    status: PimdirStatus::Clean,
+                    conflict_revision: None,
+                    conflict_object: None,
+                    base: Some(PimdirBase {
+                        flags: PimdirFlags::default(),
+                        revision: None,
+                        object: Some(hash),
+                    }),
+                    origin: None,
+                }),
+            ])
+            .unwrap();
+    }
+
+    /// An edit states the body it read (pimdir STORAGE §15.3): when a
+    /// sync replaces that body before the store's owner applies the edit,
+    /// the owner parks it rather than overwrite a change it never saw.
+    #[test]
+    fn an_edit_of_a_body_a_sync_replaced_is_parked() {
+        let (dir, _, _) = store(&[]);
+        synced(dir.path(), TASK);
+
+        let mut backend = PimdirBackend::new(PimdirConfig {
+            root: dir.path().to_path_buf(),
+            account: None,
+        })
+        .unwrap();
+        let read = &backend.list_items("cal", TaskItemQuery::default()).unwrap()[0];
+        let id = read.id.clone().unwrap();
+        let etag = read.etag.clone().unwrap();
+
+        let mine = TASK.replace("SUMMARY:", "SUMMARY:Mine ");
+        backend
+            .update_item("cal", &id, mine.into_bytes(), Some(&etag))
+            .unwrap();
+
+        let theirs = TASK.replace("SUMMARY:", "SUMMARY:Theirs ");
+        synced(dir.path(), &theirs);
+        crate::testing::drain(dir.path());
+
+        let item = backend.get_item("cal", &id).unwrap();
+        assert_eq!(
+            String::from_utf8(item.contents).unwrap(),
+            theirs,
+            "the sync's change kept"
+        );
+        let status = backend.status().unwrap();
+        assert_eq!(status.parked.len(), 1, "{status}");
+        assert_eq!(status.parked[0].action, "update");
+        assert!(status.parked[0].error.contains(&etag), "{status}");
+    }
+
+    /// A create the store refuses leaves no body behind in objects/.
+    #[test]
+    fn a_refused_create_leaves_no_body() {
+        let (dir, mut backend, _) = store(&[TASK]);
+        let bodies = || {
+            let mut paths = Vec::new();
+            let mut dirs = vec![dir.path().join("objects")];
+            while let Some(next) = dirs.pop() {
+                for entry in std::fs::read_dir(next).unwrap() {
+                    let path = entry.unwrap().path();
+                    match path.is_dir() {
+                        true => dirs.push(path),
+                        false => paths.push(path),
+                    }
+                }
+            }
+            paths.sort();
+            paths
+        };
+        let before = bodies();
+
+        let same_uid = TASK.replace("SUMMARY:", "SUMMARY:Again ");
+        let err = backend.create_item("cal", same_uid.into()).unwrap_err();
+        assert_eq!(code_of(&err), Some(ErrorCode::Pimdir("item-duplicate")));
+        assert_eq!(bodies(), before);
+    }
+
+    /// A body is written under the staging lock (pimdir STORAGE §8): while
+    /// a collector holds objects.lock, a staged create writes nothing a
+    /// collection could unlink, and lands once the collector lets go.
+    #[test]
+    fn a_collector_holding_the_staging_lock_sees_no_body_written() {
+        let (dir, backend, _) = store(&[]);
+        let blobs = backend.client.blobs.clone();
+        let hash = backend.client.reader.hash(TASK.as_bytes());
+        drop(backend);
+
+        let collector = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.path().join("objects.lock"))
+            .unwrap();
+        collector.lock().unwrap();
+
+        let root = dir.path().to_path_buf();
+        let staging = std::thread::spawn(move || {
+            let mut backend = PimdirBackend::new(PimdirConfig {
+                root,
+                account: None,
+            })
+            .unwrap();
+            backend.create_item("cal", TASK.as_bytes().to_vec())
+        });
+
+        let mut written = false;
+        for _ in 0..100 {
+            if blobs.get(&hash).unwrap().is_some() {
+                written = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+
+        collector.unlock().unwrap();
+        staging.join().unwrap().unwrap();
+
+        assert!(!written, "the body was written outside the staging lock");
+        assert!(blobs.get(&hash).unwrap().is_some());
     }
 
     #[test]

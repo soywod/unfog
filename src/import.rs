@@ -26,10 +26,14 @@ use ical::{
 };
 use jiff::Timestamp;
 use log::{info, warn};
+#[cfg(feature = "pimdir")]
+use pimalaya_cli::error::code_of;
 use pimalaya_cli::printer::Printer;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+#[cfg(feature = "pimdir")]
+use crate::error::ErrorCode;
 use crate::{
     config::TimeStrategy,
     import::store::{ImportEvent, ImportFormat, read_store},
@@ -105,8 +109,16 @@ impl ImportCommand {
                 continue;
             }
 
-            client.create_item(&tasklist_id, task.to_ical(now))?;
-            created += 1;
+            match client.create_item(&tasklist_id, task.to_ical(now)) {
+                Ok(_) => created += 1,
+                // NOTE: a task the store holds unread, its body not
+                // downloaded yet, escapes `known`; the store refuses it.
+                #[cfg(feature = "pimdir")]
+                Err(err) if code_of(&err) == Some(ErrorCode::Pimdir("item-duplicate")) => {
+                    skipped += 1
+                }
+                Err(err) => return Err(err),
+            }
         }
 
         let spans = folded.spans();
@@ -744,6 +756,42 @@ mod tests {
             assert_eq!(items(&dir, IcalComponentKind::VTodo), 4);
             assert_eq!(items(&dir, IcalComponentKind::VJournal), 4);
             assert!(!dir.path().join("time").exists());
+        }
+    }
+
+    #[cfg(feature = "pimdir")]
+    mod pimdir {
+        use clap::Parser;
+        use io_pimdir::client::reader::PimdirReader;
+
+        use super::{STORE, fold};
+        use crate::{
+            import::ImportCommand,
+            testing::{Kept, config, pimdir_account, scope, unread},
+        };
+
+        /// A task the store holds unread, its body not downloaded yet, is
+        /// skipped as held: the store refuses its create.
+        #[test]
+        fn an_import_skips_a_task_the_store_holds_unread() {
+            let dir = tempfile::tempdir().unwrap();
+            let account = pimdir_account(dir.path(), &["tasks"], &[]);
+            let config = config(vec![("personal", account)]);
+            let held = fold().tasks[0].uid.clone();
+            unread(dir.path(), "tasks", &held);
+
+            let store = dir.path().join("store-1.x");
+            std::fs::write(&store, STORE).unwrap();
+            let mut printer = Kept::default();
+            ImportCommand::try_parse_from(["import", "-l", "tasks", store.to_str().unwrap()])
+                .unwrap()
+                .execute(&mut printer, scope(&config).accounts.remove(0).client)
+                .unwrap();
+
+            assert_eq!(printer.last()["created"], 3, "{}", printer.last());
+            assert_eq!(printer.last()["skipped"], 1, "{}", printer.last());
+            let reader = PimdirReader::open(dir.path()).unwrap();
+            assert_eq!(reader.pending_creates("tasks").unwrap().len(), 3);
         }
     }
 }

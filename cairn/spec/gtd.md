@@ -60,7 +60,7 @@ An account that cannot be reached SHALL NOT fail a listing spanning several: the
 
 ### Requirement: The views on each backend
 
-On CalDAV and vdir a view SHALL list each tasklist's VTODOs and apply its predicate. On pimdir it SHALL apply the predicate to the store's task summaries (`task_summary.status` and `categories`, the columns the guide's queries read, a column the store lacks read as empty), reading a body only for a task it keeps, deciding from the body a task a pending `update` repoints, and listing each pending `add` of a VTODO, so a staged capture or clarification shows at once. A pending add SHALL list under the handle `q<action id>`, with no version, and editing it SHALL be refused with the error code `pending-add` until a sync applied it. An item a pending `add` supersedes (a staged move) SHALL NOT be listed where it was, so a moved task shows once, where it goes. The pimdir backend SHALL NOT offer as a tasklist a collection whose `x-vtodo` capability is `none`.
+On CalDAV and vdir a view SHALL list each tasklist's VTODOs and apply its predicate. On pimdir it SHALL apply the predicate to the store's task summaries (`task_summary.status` and `categories`, the columns the guide's queries read, a column the store lacks read as empty), reading a body only for a task it keeps, deciding from the body a task a pending `update` repoints, and listing each pending `add` of a VTODO, so a staged capture or clarification shows at once. A pending add SHALL list with a `null` id and `queued: true`, its summary marked `(queued)` in a table; it SHALL be found by a prefix of its `UID` and read by `task read`, and every verb editing it SHALL be refused with the code `item-queued`, naming the sync, until a sync applied it. An item a pending `add` supersedes (a staged move) SHALL NOT be listed where it was, so a moved task shows once, where it goes. The pimdir backend SHALL NOT offer as a tasklist a collection whose `x-vtodo` capability is `none`.
 
 #### Scenario: A staged clarification on pimdir
 - GIVEN a pimdir store holding a task carrying `inbox`
@@ -70,7 +70,7 @@ On CalDAV and vdir a view SHALL list each tasklist's VTODOs and apply its predic
 #### Scenario: A staged capture on pimdir
 - GIVEN a pimdir store
 - WHEN `unfog gtd capture Call Bob` stages its add, and no sync ran
-- THEN `unfog gtd inbox` lists it
+- THEN `unfog gtd inbox` lists it with a `null` id and `queued: true`, and `unfog gtd clarify <UID> --next` is refused until a sync ran
 
 ### Requirement: Capture
 
@@ -82,7 +82,7 @@ On CalDAV and vdir a view SHALL list each tasklist's VTODOs and apply its predic
 
 `--someday` and `--waiting` SHALL replace the reserved values by theirs, `--next` and `--done` SHALL remove them, `--done` also completing the task as `task done` does, and `--delete` SHALL delete it. A task already in the target state (`--someday` on a task carrying `someday` in any case, `--waiting` with no `--contact` on a waiting one, `--next` on an open task carrying no reserved value, `--done` on a completed one carrying none) SHALL be left untouched, no write and no new `DTSTAMP`, unless another flag changes it; its `--json` row SHALL carry `unchanged: true`. A writer SHALL edit only the three reserved values: the state lands where the first reserved value stood, else on a new `CATEGORIES` line after the last, which also takes the added categories; every other category SHALL keep its place, a `CATEGORIES` line holding no reserved value its bytes, and every other line its bytes but `DTSTAMP`. A recurring task SHALL be clarified on its master VTODO, its overrides kept as they are. Each edit SHALL be gated on the version read (`If-Match`).
 
-A move SHALL create the task in the target and remove it from the source only once the create was accepted; on pimdir it SHALL stage one `add` carrying `supersedes` the source (pimdir STORAGE §15), so the source's tombstone is pushed only after the add was. A deleted or done task SHALL NOT be moved.
+A move SHALL never remove the task from the source before it is known to land in the target. Within one pimdir store, whether within one account or between two accounts over the same store root, it SHALL stage one `add` carrying `supersedes` the source (pimdir STORAGE §15), so the source's tombstone is pushed only after the add was. Into a target whose writes land as they are made (CalDAV, vdir) it SHALL create the task there and remove it from the source only once the create was accepted. Any other move into a pimdir target (from CalDAV, vdir or another store) SHALL be refused before anything is written, saying why. A deleted or done task SHALL NOT be moved.
 
 #### Scenario: A person's category is kept
 - GIVEN a task carrying `CATEGORIES:work,Inbox,q3` and `CATEGORIES:phone-ish`
@@ -99,9 +99,19 @@ A move SHALL create the task in the target and remove it from the source only on
 - WHEN `unfog gtd clarify <TASK> --someday` runs
 - THEN nothing is written
 
+#### Scenario: A move between two accounts of one store
+- GIVEN accounts `home` and `work` over one pimdir store, `pimdir.account` set on each, and a task of `home` carrying `inbox`
+- WHEN `unfog gtd clarify <TASK> --next --to-account work --to <TASKLIST>` runs
+- THEN one `add` carrying `supersedes` the source is staged, and no `remove`
+
+#### Scenario: A move from a server into a pimdir store
+- GIVEN a vdir account holding a task and a pimdir account
+- WHEN `unfog gtd clarify <TASK> --next --to-account <PIMDIR ACCOUNT> --to <TASKLIST>` runs
+- THEN the command fails saying why, the task is where it was, and nothing is staged
+
 ### Requirement: Review
 
-`unfog gtd review` SHALL list the scope once, then print how many tasks Inbox, Next, Waiting and Someday hold, then each view in that order, then the waiting tasks waiting fourteen days or more (`waitingLong`) and, on pimdir, the waiting tasks whose `ATTACH:mid:` message got a reply (`replied`: a live mail of the store whose `In-Reply-To` names that `Message-ID`).
+`unfog gtd review` SHALL list the scope once, then print how many tasks Inbox, Next, Waiting and Someday hold, then each view in that order, then the waiting tasks waiting fourteen days or more (`waitingLong`) and, on pimdir, the waiting tasks whose `ATTACH:mid:` message got a reply (`replied`: a live mail of the store whose `In-Reply-To` names that `Message-ID`), then, on pimdir, the writes to the tasklists of each account of the scope that the store's owner parked (`parked`, each with its account), never applied nor pushed.
 
 ### Requirement: A plain category edit keeps the GTD state
 

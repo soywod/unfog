@@ -350,6 +350,7 @@ pub fn apply(
     now: Timestamp,
 ) -> Result<ClarifiedTask> {
     let item = scope.item(found)?;
+    let id = item.handle()?.to_owned();
     let etag = item.etag.clone();
     let outcome = clarification.outcome;
 
@@ -372,19 +373,18 @@ pub fn apply(
     let mut clarified = ClarifiedTask {
         account: scope.name(found.account).to_owned(),
         tasklist: found.tasklist.clone(),
-        id: found.task.id.clone(),
+        id: id.clone(),
         uid: found.task.uid.clone(),
         outcome,
         moved: false,
         unchanged: false,
+        queued: scope.client(found.account).queues_writes(),
     };
 
     if outcome == ClarifyOutcome::Delete {
-        scope.client(found.account).delete_item(
-            &found.tasklist,
-            &found.task.id,
-            etag.as_deref(),
-        )?;
+        scope
+            .client(found.account)
+            .delete_item(&found.tasklist, &id, etag.as_deref())?;
         return Ok(clarified);
     }
 
@@ -407,10 +407,13 @@ pub fn apply(
 
     if nothing_else && let Some(state) = state {
         match set_state(&item.contents, state, now)? {
-            None => clarified.unchanged = true,
+            None => {
+                clarified.unchanged = true;
+                clarified.queued = false
+            }
             Some(contents) => scope.client(found.account).update_item(
                 &found.tasklist,
-                &found.task.id,
+                &id,
                 contents,
                 etag.as_deref(),
             )?,
@@ -428,6 +431,7 @@ pub fn apply(
 
     if nothing_else && done {
         clarified.unchanged = true;
+        clarified.queued = false;
         return Ok(clarified);
     }
 
@@ -474,45 +478,77 @@ pub fn apply(
     let contents = revise(&contents, now)?;
 
     let Some((account, tasklist)) = target else {
-        scope.client(found.account).update_item(
-            &found.tasklist,
-            &found.task.id,
-            contents,
-            etag.as_deref(),
-        )?;
+        scope
+            .client(found.account)
+            .update_item(&found.tasklist, &id, contents, etag.as_deref())?;
         return Ok(clarified);
     };
 
     // NOTE: within one account a backend that can move in one write does
     // (pimdir: an add superseding the source, whose removal waits for
-    // the add to be pushed; CalDAV: a `MOVE`).
-    let moved = match account == found.account {
-        true => scope
+    // the add to be pushed; CalDAV: a `MOVE`), and so does a pimdir store
+    // between two of its accounts.
+    let moved = if account == found.account {
+        scope
             .client(account)
             .move_item(
                 &found.tasklist,
-                &found.task.id,
+                &id,
                 &tasklist,
                 contents.clone(),
                 etag.as_deref(),
             )
             .with_context(|| {
                 format!("Move the task to tasklist `{tasklist}`; it was left where it was")
-            })?,
-        false => None,
+            })?
+    } else if scope.share_store(found.account, account) {
+        let moved = scope
+            .client(account)
+            .move_item_from_account(
+                &found.tasklist,
+                &id,
+                &tasklist,
+                contents.clone(),
+                etag.as_deref(),
+            )
+            .with_context(|| {
+                format!(
+                    "Move the task to tasklist `{tasklist}` of account `{}`; it was left where \
+                     it was",
+                    scope.name(account)
+                )
+            })?;
+        Some(moved)
+    } else {
+        None
     };
 
     if let Some(id) = moved {
+        clarified.account = scope.name(account).to_owned();
         clarified.tasklist = tasklist;
         clarified.id = id;
         clarified.moved = true;
         return Ok(clarified);
     }
 
+    // NOTE: a create into a pimdir store is only queued, and may still be
+    // refused or parked when its sync pushes it: removing the source now
+    // could lose the task, and nothing tells when the create landed.
+    if scope.client(account).queues_writes() {
+        bail!(
+            "Cannot move the task to tasklist `{tasklist}` of account `{}`: a create there is \
+             only queued for the next sync of its pimdir store, and the task cannot be removed \
+             from `{}` before it is known to land; it was left where it was. Create it there, \
+             sync, then delete it here",
+            scope.name(account),
+            found.tasklist
+        );
+    }
+
     // NOTE: created in the target first, removed from the source only
     // once that create was accepted, so a refused create keeps the
     // capture where it was.
-    let id = scope
+    let created = scope
         .client(account)
         .create_item(&tasklist, contents)
         .with_context(|| {
@@ -525,10 +561,10 @@ pub fn apply(
 
     scope
         .client(found.account)
-        .delete_item(&found.tasklist, &found.task.id, etag.as_deref())
+        .delete_item(&found.tasklist, &id, etag.as_deref())
         .with_context(|| {
             format!(
-                "The task was copied to tasklist `{tasklist}` as `{id}`, but removing it from \
+                "The task was copied to tasklist `{tasklist}` as `{created}`, but removing it from \
                  `{}` failed; remove it there by hand",
                 found.tasklist
             )
@@ -536,7 +572,7 @@ pub fn apply(
 
     clarified.account = scope.name(account).to_owned();
     clarified.tasklist = tasklist;
-    clarified.id = id;
+    clarified.id = created;
     clarified.moved = true;
 
     Ok(clarified)
@@ -561,6 +597,10 @@ pub struct ClarifiedTask {
     /// Whether it was in that state already, and left untouched.
     #[serde(skip_serializing_if = "core::ops::Not::not")]
     pub unchanged: bool,
+    /// Whether the write was queued for a sync rather than made, which
+    /// only the wording tells.
+    #[serde(skip)]
+    pub queued: bool,
 }
 
 /// What `clarify` did.
@@ -582,14 +622,19 @@ impl fmt::Display for ClarifyOutput {
                 ClarifyOutcome::Next => "a next action",
             };
 
+            let when = match task.queued {
+                true => ", queued for the next sync",
+                false => "",
+            };
+
             match (task.unchanged, task.moved) {
                 (true, _) => writeln!(f, "Task `{}` is {what} already, left untouched", task.uid)?,
                 (_, true) => writeln!(
                     f,
-                    "Task `{}` {what}, moved to tasklist `{}` of account `{}`",
+                    "Task `{}` {what}, moved to tasklist `{}` of account `{}`{when}",
                     task.uid, task.tasklist, task.account
                 )?,
-                _ => writeln!(f, "Task `{}` {what}", task.uid)?,
+                _ => writeln!(f, "Task `{}` {what}{when}", task.uid)?,
             }
         }
 

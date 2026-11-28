@@ -12,5 +12,5 @@ pub mod cli;
 pub mod review;
 pub mod view;
 
-#[cfg(test)]
+#[cfg(all(test, any(feature = "vdir", feature = "pimdir")))]
 mod tests;

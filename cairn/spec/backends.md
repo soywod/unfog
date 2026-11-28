@@ -25,3 +25,39 @@ On CalDAV a calendar SHALL be addressed by the id io-webdav lists it under: the 
 - GIVEN a task in calendar A of a Fastmail account, which refuses a create of a UID another calendar of the account holds
 - WHEN `unfog gtd clarify <TASK> --next --to B` runs
 - THEN the task is moved into B under its resource name with its clarified body, and A holds nothing
+
+### Requirement: pimdir writes hold the staging lock
+
+A pimdir write carrying a body SHALL hand the body and the action naming it to one producer call (`PimdirProducer::enqueue_with_body_checked`), which runs the capability gate and, for an `add`, the duplicate check on the bytes in hand, then writes the body and enqueues the action under that producer's shared staging lock on objects.lock (pimdir STORAGE §8): no collector unlinks a body before its row pins it, and a refused write leaves no body in objects/. The partial supports the gate passed the action with, those the body asks for (`calendar.scheduling` for a task naming an `ORGANIZER` and an `ATTENDEE`) included, SHALL each be logged as a warning.
+
+#### Scenario: A collector runs while a capture is staged
+- GIVEN a pimdir store whose collector holds objects.lock
+- WHEN `unfog gtd capture Call Bob` stages its add
+- THEN no body is written until the collector lets go, and the add then lands with its body
+
+#### Scenario: A refused create leaves nothing behind
+- GIVEN a pimdir calendar holding a task
+- WHEN `unfog task create` stages another body carrying that task's `UID`
+- THEN the command fails with `item-duplicate`, and objects/ holds what it held before
+
+### Requirement: account check takes both pimdir roles
+
+`account check` on pimdir SHALL open the store as a reader, then open a producer and probe it (`PimdirProducer::probe`), which takes and releases the staging lock without waiting and the database's write lock, writing nothing into the store. A store a write cannot reach fails the check rather than the first write, with io-pimdir's code: a collector holding the staging lock fails it at once with `store-busy`, and the check leaves nothing in objects/.
+
+### Requirement: pimdir status shows parked writes
+
+`unfog pimdir status` SHALL report, per calendar of the account, how many items it holds, how many carry a local body, how many creates are queued and how many writes the store's owner parked (pimdir STORAGE §15.2), then list each parked write of those calendars in queue order with its queue row (`row`), tasklist, action, the instant it was queued and the error that parked it.
+
+#### Scenario: A duplicate create is parked
+- GIVEN a pimdir calendar holding a task, and a second add of the same `UID` staged into it by a producer that does not refuse it
+- WHEN the store's sync drains the queue, then `unfog pimdir status` runs
+- THEN the calendar's row counts one parked write, and the list names the `add` and why it was parked
+
+### Requirement: A pimdir edit names the body it read
+
+A pimdir update gated on the version read (`If-Match`) SHALL state that version as the body it replaces (`PimdirAction::Update { if_match }`, pimdir STORAGE §15.3), so the store's owner parks it, listed by `pimdir status` and `gtd review`, when a sync replaced that body before the queue drained, rather than overwrite a change the edit never saw. An update given no version SHALL state none and apply over whatever the item holds.
+
+#### Scenario: A sync changes the task an edit was staged against
+- GIVEN a pimdir task a sync landed, and `unfog task done <TASK>` staging its update against the body it read
+- WHEN a sync lands a change of that task, then drains the queue
+- THEN the task keeps the sync's change, and `unfog pimdir status` lists the parked `update` with why

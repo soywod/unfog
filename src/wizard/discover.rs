@@ -287,10 +287,10 @@ mod tests {
 
     #[test]
     fn an_account_name_defaults_to_the_first_domain_label() {
-        assert_eq!(default_account_name("clement.douin@posteo.net"), "posteo");
+        assert_eq!(default_account_name("alice@fastmail.com"), "fastmail");
         assert_eq!(default_account_name("alice@mail.example.co.uk"), "mail");
-        assert_eq!(default_account_name("@posteo.net"), "posteo");
-        assert_eq!(default_account_name("posteo.net"), "posteo");
+        assert_eq!(default_account_name("@fastmail.com"), "fastmail");
+        assert_eq!(default_account_name("fastmail.com"), "fastmail");
         assert_eq!(default_account_name("https://dav.example.org/"), "dav");
     }
 

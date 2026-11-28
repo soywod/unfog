@@ -41,8 +41,12 @@ use crate::shared::item::TaskItem;
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
-    /// The handle of the item the task was projected from.
-    pub id: String,
+    /// The handle of the item the task was projected from, `None` (`null`)
+    /// for a pimdir create queued for the next sync.
+    pub id: Option<String>,
+    /// Whether the task is a pimdir create queued for the next sync: it
+    /// lists and reads, and no verb edits it before a sync applied it.
+    pub queued: bool,
     /// The task's `UID`, empty when it carries none.
     pub uid: String,
     /// The task's `SUMMARY`, empty when it carries none.
@@ -113,14 +117,15 @@ impl Task {
                     .name
                     .eq_ignore_ascii_case(&IcalComponentKind::VTodo)
             })
-            .map(|vtodo| Self::from_vtodo(&item.id, vtodo))
+            .map(|vtodo| Self::from_vtodo(item.id.as_deref(), vtodo))
             .collect()
     }
 
     /// The projection of one decoded VTODO.
-    fn from_vtodo(id: &str, vtodo: &IcalComponent<'_>) -> Self {
+    fn from_vtodo(id: Option<&str>, vtodo: &IcalComponent<'_>) -> Self {
         let mut task = Self {
-            id: id.to_owned(),
+            id: id.map(str::to_owned),
+            queued: id.is_none(),
             ..Self::default()
         };
 
@@ -171,6 +176,15 @@ impl Task {
             .collect();
 
         task
+    }
+
+    /// The summary a table shows, marked `(queued)` for a pimdir create
+    /// queued for the next sync.
+    pub fn table_summary(&self) -> String {
+        match self.queued {
+            true => format!("{} (queued)", self.summary),
+            false => self.summary.clone(),
+        }
     }
 
     /// Whether the task is still to be done: any status but `COMPLETED`
@@ -327,7 +341,7 @@ mod tests {
 
     fn item(contents: &str) -> TaskItem {
         TaskItem {
-            id: "item-1".into(),
+            id: Some("item-1".into()),
             tasklist_id: "personal".into(),
             etag: None,
             contents: contents.as_bytes().to_vec(),
@@ -339,7 +353,7 @@ mod tests {
         let tasks = Task::project(&item(CALENDAR));
 
         assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0].id, "item-1");
+        assert_eq!(tasks[0].id.as_deref(), Some("item-1"));
         assert_eq!(tasks[0].uid, "1@example.org");
         assert_eq!(tasks[0].summary, "Write the report");
         assert_eq!(tasks[0].due.as_deref(), Some("20260814"));

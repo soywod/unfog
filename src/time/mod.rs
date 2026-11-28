@@ -18,7 +18,7 @@ pub mod worktime;
 
 use std::collections::{HashMap, HashSet};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use jiff::{Timestamp, tz::TimeZone};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -54,6 +54,9 @@ pub struct Collected {
     /// Every entry met, a `UID` met twice included, by place, shape and
     /// `UID`: what a copy checks so it is never written twice.
     held: HashSet<(PlaceKey, Shape, String)>,
+    /// The entries of `held` a place holds as a pimdir create queued for
+    /// the next sync, which may still be refused there.
+    queued: HashSet<(PlaceKey, Shape, String)>,
 }
 
 /// A place as a scope tells it apart: a collection is its account's, a
@@ -72,6 +75,14 @@ impl Collected {
     /// holds an entry of `uid` in `shape`.
     pub fn holds(&self, account: usize, place: &TimePlace, shape: Shape, uid: &str) -> bool {
         self.held
+            .contains(&(key(account, place), shape, uid.to_owned()))
+    }
+
+    /// Whether `place`, reached through the account at `account`, holds
+    /// the entry of `uid` in `shape` only as a pimdir create queued for
+    /// the next sync.
+    pub fn queued(&self, account: usize, place: &TimePlace, shape: Shape, uid: &str) -> bool {
+        self.queued
             .contains(&(key(account, place), shape, uid.to_owned()))
     }
 
@@ -139,6 +150,12 @@ pub fn collect(scope: &mut Scope) -> Result<Collected> {
                 collected
                     .held
                     .insert((place_key.clone(), entry.shape, entry.uid.clone()));
+
+                if entry.items.iter().any(|item| item.id.is_none()) {
+                    collected
+                        .queued
+                        .insert((place_key.clone(), entry.shape, entry.uid.clone()));
+                }
 
                 if !seen_entries.insert(entry.uid.clone()) {
                     continue;
@@ -225,34 +242,72 @@ pub fn stop(
         ],
     };
 
-    if !collected.holds(target.account, &target.place, target.shape, &entry.uid) {
-        for contents in finished {
-            target
-                .place
-                .create(scope.client(target.account), contents)
-                .with_context(|| {
-                    format!(
-                        "Write the stopped time entry `{}` to {}; it still runs in {}",
-                        entry.uid,
-                        target.place.describe(),
-                        found.place.describe()
-                    )
-                })?;
+    // NOTE: a write into a calendar of a pimdir store is only queued, and
+    // may still be parked or refused when its sync applies it: the
+    // running entry is then replaced by the first add rather than removed
+    // now, which only an entry of the same store can be.
+    let queues = target.place.queues(scope.client(target.account));
+    let held = collected.holds(target.account, &target.place, target.shape, &entry.uid);
+
+    if queues
+        && !found
+            .place
+            .shares_store(scope, found.account, target.account)
+    {
+        bail!(
+            "Cannot stop the time entry `{}` into {}: a write there is only queued for the next \
+             sync of its pimdir store, and the running entry in {} is outside that store, so \
+             nothing can remove it once the stopped one landed; it still runs. Set \
+             time.strategy = \"local\" to stop it on the device",
+            entry.uid,
+            target.place.describe(),
+            found.place.describe()
+        );
+    }
+
+    if queues && held && collected.queued(target.account, &target.place, target.shape, &entry.uid) {
+        bail!(
+            "The stopped time entry `{}` waits in the queue of {}; run a sync, then stop it again",
+            entry.uid,
+            target.place.describe()
+        );
+    }
+
+    if !held {
+        for (index, contents) in finished.into_iter().enumerate() {
+            let client = scope.client(target.account);
+            let written = match queues && index == 0 {
+                true => target
+                    .place
+                    .supersede(client, &found.place, &item, contents),
+                false => target.place.create(client, contents),
+            };
+
+            written.with_context(|| {
+                format!(
+                    "Write the stopped time entry `{}` to {}; it still runs in {}",
+                    entry.uid,
+                    target.place.describe(),
+                    found.place.describe()
+                )
+            })?;
         }
     }
 
-    found
-        .place
-        .delete(scope.client(found.account), &item)
-        .with_context(|| {
-            format!(
-                "The stopped time entry `{}` was written to {}, but removing it from {} \
-                 failed; the next stop removes it",
-                entry.uid,
-                target.place.describe(),
-                found.place.describe()
-            )
-        })?;
+    if !queues || held {
+        found
+            .place
+            .delete(scope.client(found.account), &item)
+            .with_context(|| {
+                format!(
+                    "The stopped time entry `{}` was written to {}, but removing it from {} \
+                     failed; the next stop removes it",
+                    entry.uid,
+                    target.place.describe(),
+                    found.place.describe()
+                )
+            })?;
+    }
 
     entry.end = Some(now);
     entry.shape = target.shape;
@@ -329,5 +384,5 @@ pub fn duration(seconds: i64) -> String {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(feature = "vdir", feature = "pimdir")))]
 mod tests;

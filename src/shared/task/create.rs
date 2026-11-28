@@ -33,7 +33,8 @@ use crate::shared::{
 /// source goes to the backend as written, its `DTSTAMP` set to the time
 /// of the write.
 ///
-/// JSON output: `{"id"}`, the identifier the backend assigned.
+/// JSON output: `{"id"}`, the identifier the backend assigned (on pimdir
+/// the link id it staged).
 #[derive(Debug, Parser)]
 pub struct TaskCreateCommand {
     #[command(flatten)]
@@ -75,7 +76,8 @@ impl TaskCreateCommand {
 
             let contents = revise(&seed, Timestamp::now())?;
             let id = client.create_item(&tasklist_id, contents)?;
-            return printer.out(TaskCreateOutput::Created(TaskCreatedOutput { id }));
+            let queued = client.queues_writes();
+            return printer.out(TaskCreateOutput::Created(TaskCreatedOutput { id, queued }));
         }
 
         let composer = IcalComposer {
@@ -92,8 +94,9 @@ impl TaskCreateCommand {
         let created = revise(&draft.contents, Timestamp::now())
             .and_then(|contents| client.create_item(&tasklist_id, contents));
         let id = draft.finish(created)?;
+        let queued = client.queues_writes();
 
-        printer.out(TaskCreateOutput::Created(TaskCreatedOutput { id }))
+        printer.out(TaskCreateOutput::Created(TaskCreatedOutput { id, queued }))
     }
 }
 
@@ -125,12 +128,21 @@ impl fmt::Display for TaskCreateOutput {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskCreatedOutput {
-    /// Backend-assigned identifier of the new task.
+    /// Backend-assigned identifier of the new task: on pimdir the link
+    /// id it staged, the store giving it its public id once a sync
+    /// applied it.
     pub id: String,
+    /// Whether the write was queued for a sync rather than made, which
+    /// only the wording tells.
+    #[serde(skip)]
+    pub queued: bool,
 }
 
 impl fmt::Display for TaskCreatedOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Task `{}` successfully created", self.id)
+        match self.queued {
+            true => writeln!(f, "Task `{}` queued for creation by the next sync", self.id),
+            false => writeln!(f, "Task `{}` successfully created", self.id),
+        }
     }
 }

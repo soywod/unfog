@@ -111,6 +111,23 @@ impl TimePlace {
         !matches!(self, Self::Collection(_))
     }
 
+    /// Whether a write here, through `client`, is only queued for a sync
+    /// to make: a calendar of a pimdir store.
+    pub fn queues(&self, client: &TaskClient) -> bool {
+        matches!(self, Self::Collection(_)) && client.queues_writes()
+    }
+
+    /// Whether this place, reached through the account at `account`, is
+    /// in the pimdir store the account at `target` reads, so an item of
+    /// it can move into a calendar there as one superseding add.
+    pub fn shares_store(&self, scope: &mut Scope, account: usize, target: usize) -> bool {
+        match self {
+            Self::Collection(_) => scope.share_store(account, target),
+            Self::Pimdir(root) => scope.client(target).reads_store(root),
+            Self::Directory(_) => false,
+        }
+    }
+
     /// How a report names the place.
     pub fn describe(&self) -> String {
         match self {
@@ -152,24 +169,57 @@ impl TimePlace {
     pub fn update(&self, client: &mut TaskClient, item: &RawItem, contents: Vec<u8>) -> Result<()> {
         match self {
             Self::Collection(id) => {
-                client.update_item(id, &item.id, contents, item.etag.as_deref())
+                client.update_item(id, item.handle()?, contents, item.etag.as_deref())
             }
             Self::Pimdir(root) => {
                 // NOTE: a body under the key the collection holds
                 // replaces it (io-pimdir `put_item`).
                 pimdir::put(root, &contents).map(|_| ())
             }
-            Self::Directory(dir) => directory::write(&dir.join(&item.id), &contents),
+            Self::Directory(dir) => directory::write(&dir.join(item.handle()?), &contents),
         }
     }
 
     /// Removes an entry item.
     pub fn delete(&self, client: &mut TaskClient, item: &RawItem) -> Result<()> {
         match self {
-            Self::Collection(id) => client.delete_item(id, &item.id, item.etag.as_deref()),
-            Self::Pimdir(root) => pimdir::delete(root, &item.id),
-            Self::Directory(dir) => fs::remove_file(dir.join(&item.id))
-                .with_context(|| format!("Remove time entry {}", dir.join(&item.id).display())),
+            Self::Collection(id) => client.delete_item(id, item.handle()?, item.etag.as_deref()),
+            Self::Pimdir(root) => pimdir::delete(root, item.handle()?),
+            Self::Directory(dir) => {
+                let path = dir.join(item.handle()?);
+                fs::remove_file(&path)
+                    .with_context(|| format!("Remove time entry {}", path.display()))
+            }
+        }
+    }
+
+    /// Stages into this calendar of a pimdir store, through `client`,
+    /// one `add` of `contents` superseding `item` of `from`, a place of
+    /// the same store (pimdir STORAGE §15.3): the owner removes `item` as
+    /// it applies the add, so a parked add removes nothing, and pushes
+    /// that removal only once the add was pushed. Returns the add's link
+    /// id.
+    pub fn supersede(
+        &self,
+        client: &mut TaskClient,
+        from: &TimePlace,
+        item: &RawItem,
+        contents: Vec<u8>,
+    ) -> Result<String> {
+        let Self::Collection(to) = self else {
+            bail!("Only a calendar of a pimdir store takes a superseding add");
+        };
+        let etag = item.etag.as_deref();
+
+        match from {
+            Self::Collection(id) => {
+                client.move_item_from_account(id, item.handle()?, to, contents, etag)
+            }
+            Self::Pimdir(root) => pimdir::supersede(root, client, to, item, contents),
+            Self::Directory(dir) => bail!(
+                "An entry of {} is in no pimdir store, so no add supersedes it",
+                dir.display()
+            ),
         }
     }
 }
@@ -213,32 +263,39 @@ fn missing_collection(strategy: TimeStrategy) -> String {
 mod pimdir {
     use std::{path::Path, thread, time::Duration};
 
-    use anyhow::{Result, anyhow, bail};
+    use anyhow::{Result, bail};
     use io_pimdir::{
         client::{PimdirError, PimdirStore, TIME_COLLECTION, reader::PimdirReader},
         placement::PimdirLinkId,
     };
     use log::debug;
 
-    use crate::time::entry::RawItem;
+    use crate::{
+        error, pimdir::client::open_error, shared::client::TaskClient, time::entry::RawItem,
+    };
 
     /// How many rows one page of the listing reads.
     const BATCH: usize = 500;
 
     /// Lists the entries, read without a lock as any reader does.
     pub fn list(root: &Path) -> Result<Vec<RawItem>> {
+        // NOTE: the pending queue folded in, an entry a staged add
+        // supersedes reads as gone, listed where it goes.
         let reader = PimdirReader::open(root)
-            .map_err(|err| anyhow!("Open pimdir store `{}`: {err}", root.display()))?;
+            .map(PimdirReader::with_pending)
+            .map_err(|err| open_error(root, err))?;
         let blobs = reader.blobs();
         let mut items = Vec::new();
         let mut cursor: Option<(String, i64)> = None;
 
         loop {
-            let batch = reader.list_summaries(
-                TIME_COLLECTION,
-                cursor.as_ref().map(|(key, seq)| (key.as_str(), *seq)),
-                BATCH,
-            )?;
+            let batch = reader
+                .list_summaries(
+                    TIME_COLLECTION,
+                    cursor.as_ref().map(|(key, seq)| (key.as_str(), *seq)),
+                    BATCH,
+                )
+                .map_err(error::pimdir)?;
             let count = batch.len();
 
             if let Some(last) = batch.last() {
@@ -254,7 +311,7 @@ mod pimdir {
                 };
 
                 items.push(RawItem {
-                    id: stored.link_id.0,
+                    id: Some(stored.link_id.0),
                     etag: Some(hash.0),
                     contents,
                 });
@@ -270,15 +327,41 @@ mod pimdir {
     /// body, declaring the collection first.
     pub fn put(root: &Path, contents: &[u8]) -> Result<String> {
         let mut store = owner(root)?;
-        store.ensure_time_collection()?;
-        let (link, _) = store.put_item(TIME_COLLECTION, contents)?;
+        store.ensure_time_collection().map_err(error::pimdir)?;
+        let (link, _) = store
+            .put_item(TIME_COLLECTION, contents)
+            .map_err(error::pimdir)?;
         Ok(link.0)
+    }
+
+    /// Stages through `client` an add of `contents` into its calendar
+    /// `to`, superseding `item` of the local time collection.
+    pub fn supersede(
+        root: &Path,
+        client: &mut TaskClient,
+        to: &str,
+        item: &RawItem,
+        contents: Vec<u8>,
+    ) -> Result<String> {
+        let link = item.handle()?;
+        let reader = PimdirReader::open(root).map_err(|err| open_error(root, err))?;
+        let seq = reader
+            .seq_for_link(TIME_COLLECTION, link)
+            .map_err(error::pimdir)?;
+        let Some(seq) = seq else {
+            bail!("Time entry `{link}` not found in the local time collection");
+        };
+        let etag = item.etag.as_deref();
+
+        client.move_item_from_account(TIME_COLLECTION, &seq.to_string(), to, contents, etag)
     }
 
     /// Deletes an entry as the store's owner.
     pub fn delete(root: &Path, id: &str) -> Result<()> {
         let mut store = owner(root)?;
-        store.delete_unbound(TIME_COLLECTION, &PimdirLinkId(id.to_owned()))?;
+        store
+            .delete_unbound(TIME_COLLECTION, &PimdirLinkId(id.to_owned()))
+            .map_err(error::pimdir)?;
         Ok(())
     }
 
@@ -310,20 +393,21 @@ mod pimdir {
                     );
                     thread::sleep(pause);
                 }
-                Err(PimdirError::Owned(_)) => bail!(
-                    "Write the local time collection of pimdir store `{}`: a sync holds the \
-                     store; run the command again once it ends",
-                    root.display()
-                ),
-                Err(err @ PimdirError::NotCurrent(_)) => bail!(
-                    "Write the local time collection of pimdir store `{}`: {err}; unfog never \
-                     rebuilds a store it does not own, so let its sync open it first",
-                    root.display()
-                ),
-                Err(err) => bail!(
-                    "Write the local time collection of pimdir store `{}`: {err}",
-                    root.display()
-                ),
+                Err(err @ PimdirError::Owned(_)) => {
+                    return Err(error::pimdir(err).context(format!(
+                        "Write the local time collection of pimdir store `{}`: a sync holds \
+                         the store; run the command again once it ends",
+                        root.display()
+                    )));
+                }
+                Err(err @ PimdirError::NotCurrent(_)) => {
+                    return Err(open_error(root, err).context(format!(
+                        "Write the local time collection of pimdir store `{}`: unfog never \
+                         rebuilds a store it does not own",
+                        root.display()
+                    )));
+                }
+                Err(err) => return Err(open_error(root, err)),
             }
         }
     }
@@ -384,7 +468,7 @@ mod pimdir {
 
     use anyhow::{Result, bail};
 
-    use crate::time::entry::RawItem;
+    use crate::{shared::client::TaskClient, time::entry::RawItem};
 
     pub fn list(_root: &Path) -> Result<Vec<RawItem>> {
         bail!("This build carries no pimdir backend")
@@ -395,6 +479,16 @@ mod pimdir {
     }
 
     pub fn delete(_root: &Path, _id: &str) -> Result<()> {
+        bail!("This build carries no pimdir backend")
+    }
+
+    pub fn supersede(
+        _root: &Path,
+        _client: &mut TaskClient,
+        _to: &str,
+        _item: &RawItem,
+        _contents: Vec<u8>,
+    ) -> Result<String> {
         bail!("This build carries no pimdir backend")
     }
 }
@@ -431,7 +525,7 @@ mod directory {
             };
 
             items.push(RawItem {
-                id: id.to_owned(),
+                id: Some(id.to_owned()),
                 etag: None,
                 contents: fs::read(&path)
                     .with_context(|| format!("Read time entry {}", path.display()))?,

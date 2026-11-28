@@ -368,7 +368,10 @@ impl Drop for Scratch {
                 }
                 let response = self.server.http("DELETE", &self.item(&name), &[], "");
                 if !matches!(response.status, 200 | 204 | 404) {
-                    eprintln!("DELETE {name} answered {}; remove it by hand", response.status);
+                    eprintln!(
+                        "DELETE {name} answered {}; remove it by hand",
+                        response.status
+                    );
                 }
             }
             return;

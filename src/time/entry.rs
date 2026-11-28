@@ -21,10 +21,14 @@ use ical::{
     value::{IcalValue, text::IcalTextList},
 };
 use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
+use pimalaya_cli::error::CodedError;
 
-use crate::shared::{
-    ical::calendar,
-    task::fields::{names, prop, text, utc_stamp},
+use crate::{
+    error::ErrorCode,
+    shared::{
+        ical::calendar,
+        task::fields::{names, prop, text, utc_stamp},
+    },
 };
 
 /// The shape of a time entry.
@@ -39,12 +43,29 @@ pub enum Shape {
 /// A stored item, as a time place lists it.
 #[derive(Clone, Debug)]
 pub struct RawItem {
-    /// The handle the place addresses it by.
-    pub id: String,
+    /// The handle the place addresses it by, `None` for a pimdir create
+    /// queued for the next sync.
+    pub id: Option<String>,
     /// Its version, for the places that keep one.
     pub etag: Option<String>,
     /// Its bytes.
     pub contents: Vec<u8>,
+}
+
+impl RawItem {
+    /// The handle a write addresses the item by, refused for a pimdir
+    /// create queued for the next sync: it has none until a sync applied
+    /// it.
+    pub fn handle(&self) -> Result<&str> {
+        self.id.as_deref().ok_or_else(|| {
+            CodedError::new(
+                ErrorCode::ItemQueued,
+                "The time entry is a create queued for the next sync, which gives it an id; \
+                 run a sync, then change it",
+            )
+            .into()
+        })
+    }
 }
 
 /// One span of work on a task.
@@ -444,7 +465,7 @@ mod tests {
 
     fn raw(id: &str, contents: Vec<u8>) -> RawItem {
         RawItem {
-            id: id.into(),
+            id: Some(id.into()),
             etag: None,
             contents,
         }
