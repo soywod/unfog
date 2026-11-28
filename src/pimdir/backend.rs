@@ -64,7 +64,7 @@ use crate::{
 };
 
 /// The media type a pimdir collection carries to be a calendar.
-const CALENDAR_KIND: &str = "text/calendar";
+pub(crate) const CALENDAR_KIND: &str = "text/calendar";
 
 /// How many items to pull per keyset page when scanning a collection.
 #[cfg(not(test))]
@@ -1071,9 +1071,14 @@ mod tests {
         };
 
         let err = PimdirBackend::new(config(None)).err().unwrap();
+        assert_eq!(code_of(&err), Some(ErrorCode::StoreAccountAmbiguous));
         let message = format!("{err:#}");
         assert!(message.contains("`home`, `work`"), "{message}");
         assert!(message.contains("pimdir.account"), "{message}");
+
+        let err = PimdirBackend::new(config(Some("perso"))).err().unwrap();
+        assert_eq!(code_of(&err), Some(ErrorCode::StoreAccountUnknown));
+        assert!(format!("{err:#}").contains("perso"), "{err:#}");
 
         let ids: Vec<String> = PimdirBackend::new(config(Some("work")))
             .unwrap()

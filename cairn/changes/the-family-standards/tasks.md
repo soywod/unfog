@@ -51,12 +51,12 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 
 ## 4. the-configuration-follows-the-family
 
-- [ ] `ConfigFlags` for `-c`; `UNFOG_CONFIG` and the `:` delimiter removed
-- [ ] `deny_unknown_fields` on `Config` and `AccountConfig`; the block of a backend left out of the build loads unread
-- [ ] The welcome in `main` on `ConfigMissingError` (`welcome::is_wanted`, `shipped_sample`), `meet_bare_invocation` for a bare run
-- [ ] `vdir.root`; the `caldav` block, `tls`, `proxy` and `alpn` copied from calendula's src/config.rs with their tests
-- [ ] `pimdir.account` refusals coded `store-account-ambiguous` and `store-account-unknown`
-- [ ] tests/first_run.rs; spec/config.md rewritten from the delta
+- [x] `ConfigFlags` for `-c`; `UNFOG_CONFIG` and the `:` delimiter removed
+- [x] `deny_unknown_fields` on `Config` and `AccountConfig`; the block of a backend left out of the build loads unread
+- [x] The welcome in `main` on `ConfigMissingError` (`welcome::is_wanted`, `shipped_sample`), `meet_bare_invocation` for a bare run
+- [x] `vdir.root`; the `caldav` block, `tls`, `proxy` and `alpn` copied from calendula's src/config.rs with their tests
+- [x] `pimdir.account` refusals coded `store-account-ambiguous` and `store-account-unknown`
+- [x] tests/first_run.rs; spec/config.md rewritten from the delta
 
 ## 5. the-outputs-follow-the-family
 

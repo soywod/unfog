@@ -698,7 +698,7 @@ mod tests {
         fn client(dir: &tempfile::TempDir, collection: Option<&str>) -> TaskClient {
             let account = AccountConfig {
                 vdir: Some(VdirConfig {
-                    home_dir: dir.path().join("home"),
+                    root: dir.path().join("home"),
                 }),
                 time: TimeConfig {
                     collection: collection.map(Into::into),

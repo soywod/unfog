@@ -39,33 +39,13 @@ impl AccountListCommand {
     }
 }
 
-/// The row of one account: the backends it carries a block for.
-#[cfg_attr(
-    not(any(feature = "vdir", feature = "pimdir", feature = "caldav")),
-    allow(unused_variables, unused_mut)
-)]
+/// The row of one account: the backends it carries a block for, those
+/// this build leaves out apart.
 fn account_row(name: &str, account: &AccountConfig) -> AccountRow {
-    let mut backends = Vec::new();
-
-    #[cfg(feature = "vdir")]
-    if account.vdir.is_some() {
-        backends.push("vdir");
-    }
-
-    #[cfg(feature = "pimdir")]
-    if account.pimdir.is_some() {
-        backends.push("pimdir");
-    }
-
-    #[cfg(feature = "caldav")]
-    if account.caldav.is_some() {
-        backends.push("caldav");
-    }
-
     AccountRow {
         name: name.to_owned(),
         default: account.default,
-        backends,
-        not_built: Vec::new(),
+        backends: account.backends(),
+        not_built: account.not_built(),
     }
 }

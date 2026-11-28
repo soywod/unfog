@@ -230,7 +230,7 @@ mod tests {
     fn client(dir: &tempfile::TempDir) -> TaskClient {
         let account = AccountConfig {
             vdir: Some(VdirConfig {
-                home_dir: dir.path().to_path_buf(),
+                root: dir.path().to_path_buf(),
             }),
             ..Default::default()
         };
@@ -241,7 +241,7 @@ mod tests {
     fn scope(dir: &tempfile::TempDir) -> crate::scope::Scope {
         let account = AccountConfig {
             vdir: Some(VdirConfig {
-                home_dir: dir.path().to_path_buf(),
+                root: dir.path().to_path_buf(),
             }),
             ..Default::default()
         };

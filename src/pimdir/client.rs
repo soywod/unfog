@@ -15,13 +15,19 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use io_pimdir::client::{
     PimdirError, PimdirNotCurrent, blobs::PimdirBlobs, producer::PimdirProducer,
     reader::PimdirReader,
 };
 
-use crate::{config::PimdirConfig, error};
+use pimalaya_cli::error::CodedError;
+
+use crate::{
+    config::PimdirConfig,
+    error::{self, ErrorCode},
+    pimdir::backend::CALENDAR_KIND,
+};
 
 /// The process name each staged action records (pimdir STORAGE §15.1).
 ///
@@ -62,28 +68,13 @@ impl PimdirClient {
             .map_err(|err| open_error(&root, err))?;
         let blobs = reader.blobs();
 
-        // NOTE: one CLI account reads one account of a store; the views
-        // across the accounts of a shared store are the apps' (pimdir
-        // STORAGE §9.2).
-        if config.account.is_none() {
-            let accounts = reader.list_accounts().map_err(error::pimdir)?;
-
-            if accounts.len() > 1 {
-                let names: Vec<String> = accounts.iter().map(|name| format!("`{name}`")).collect();
-                bail!(
-                    "Pimdir store `{}` groups the accounts {}; set `pimdir.account` to the one \
-                     this account reads",
-                    root.display(),
-                    names.join(", "),
-                );
-            }
-        }
+        let account = resolve_account(&reader, config.account.clone())?;
 
         Ok(Self {
             reader,
             blobs,
             root,
-            account: config.account.clone(),
+            account,
         })
     }
 
@@ -128,5 +119,56 @@ pub(crate) fn open_error(root: &Path, err: PimdirError) -> anyhow::Error {
             "Open pimdir store `{}`; deleting it would lose the writes queued for its next sync",
             root.display()
         )),
+    }
+}
+
+/// The account this client reads, configured or derived (pimdir STORAGE
+/// §9.2): one CLI account reads one account of a store, the views across
+/// the accounts of a shared store being the apps'.
+///
+/// A store one account syncs groups its collections under that name, or
+/// under none, so the common case needs no configuration. A store whose
+/// calendars several accounts hold is what `pimdir.account` answers:
+/// leaving it unset there is refused coded `store-account-ambiguous`
+/// rather than merging their tasklists into one view, an account holding
+/// no calendar not counted, and naming an account the store does not
+/// hold is refused coded `store-account-unknown`.
+fn resolve_account(reader: &PimdirReader, configured: Option<String>) -> Result<Option<String>> {
+    let accounts_of = |kind| reader.accounts_of(kind).map_err(error::pimdir);
+
+    let names = |accounts: &[Option<String>]| {
+        accounts
+            .iter()
+            .map(|account| format!("`{}`", account.as_deref().unwrap_or("<ungrouped>")))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+
+    if let Some(account) = &configured {
+        let accounts = accounts_of(None)?;
+
+        if !accounts.is_empty() && !accounts.contains(&configured) {
+            let message = format!(
+                "The pimdir store holds no account `{account}` ({}); fix `pimdir.account`",
+                names(&accounts),
+            );
+            return Err(CodedError::new(ErrorCode::StoreAccountUnknown, message).into());
+        }
+
+        return Ok(configured);
+    }
+
+    let accounts = accounts_of(Some(CALENDAR_KIND))?;
+
+    match accounts.as_slice() {
+        [] | [_] => Ok(accounts.into_iter().next().flatten()),
+        _ => {
+            let message = format!(
+                "The pimdir store holds several accounts of tasklists ({}); name one with \
+                 `pimdir.account`",
+                names(&accounts),
+            );
+            Err(CodedError::new(ErrorCode::StoreAccountAmbiguous, message).into())
+        }
     }
 }

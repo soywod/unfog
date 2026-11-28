@@ -108,7 +108,7 @@ pub fn vdir_account(home: &Path, tasklists: &[&str]) -> AccountConfig {
 
     AccountConfig {
         vdir: Some(crate::config::VdirConfig {
-            home_dir: home.to_path_buf(),
+            root: home.to_path_buf(),
         }),
         ..Default::default()
     }

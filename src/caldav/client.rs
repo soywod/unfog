@@ -34,7 +34,7 @@ use url::Url;
 
 use crate::{
     cli::load_config,
-    config::{CaldavAuthConfig, CaldavConfig},
+    config::{CaldavAuthConfig, CaldavConfig, ProxyConfig, default_caldav_alpn, parse_url},
 };
 
 /// A connected CalDAV client, for the protocol-specific subcommands.
@@ -67,7 +67,7 @@ impl DerefMut for CaldavClient {
 pub fn connect(config: &CaldavConfig, resolver: &mut SecretResolver) -> Result<WebdavClientStd> {
     let auth = build_auth(&config.auth, resolver)?;
     let tls = build_tls(config);
-    let proxy = Proxy::None;
+    let proxy = ProxyConfig::resolve(config.proxy.clone(), resolver)?;
 
     if config.home.is_some() && config.server.is_some() {
         bail!("The CalDAV block names both `server` and `home`; keep one");
@@ -163,25 +163,34 @@ fn run_well_known(
 
 /// Parses a `server` config string into a [`Url`].
 ///
-/// Accepts a full URL, a bare domain, or `domain:port`; anything
-/// without an explicit `http` or `https` scheme defaults to `https://`,
-/// since `url` would otherwise read the leading label of `domain:port`
-/// as the scheme.
+/// Accepts a full `http` or `https` URL, a bare domain, or `domain:port`.
+/// A value naming no scheme (no `://`) is read as `https://` followed by
+/// it, since `url` would otherwise read the leading label of
+/// `domain:port` as the scheme. A value naming a scheme is read as
+/// written: one that does not parse, or names another scheme, is refused
+/// rather than prefixed. A host that is not ASCII is refused, naming its
+/// Punycode form ([`parse_url`]).
 pub fn parse_server(server: &str) -> Result<Url> {
-    let url = match Url::parse(server) {
-        Ok(url) if matches!(url.scheme(), "http" | "https") => url,
-        _ => Url::parse(&format!("https://{server}"))?,
-    };
+    if !server.contains("://") {
+        return parse_url(&format!("https://{server}"));
+    }
+
+    let url = parse_url(server)?;
+
+    if !matches!(url.scheme(), "http" | "https") {
+        bail!("Cannot read CalDAV server `{server}`: its scheme is not http nor https");
+    }
 
     Ok(url)
 }
 
 /// The TLS profile CalDAV connects with.
 ///
-/// WebDAV speaks HTTP/1.1 only, so the ALPN list pins it rather than
-/// letting a server negotiate HTTP/2.
+/// The account's `caldav.alpn` wins, else [`default_caldav_alpn`] pins the
+/// HTTP/1.1 io-http is the only client for.
 fn build_tls(config: &CaldavConfig) -> Tls {
-    config.tls.clone().into_tls(vec!["http/1.1".into()])
+    let alpn = config.alpn.clone().unwrap_or_else(default_caldav_alpn);
+    config.tls.clone().into_tls(alpn)
 }
 
 /// Resolves the configured credentials into the auth io-webdav sends.
@@ -246,5 +255,16 @@ mod tests {
             parsed("dav.example.org:8443"),
             "https://dav.example.org:8443/"
         );
+    }
+
+    /// A scheme named is read as written, never prefixed: another one
+    /// than http and https is refused, and so is a host that is not ASCII.
+    #[test]
+    fn a_server_of_another_scheme_or_a_unicode_host_is_refused() {
+        let err = parse_server("ftp://dav.example.org/").unwrap_err();
+        assert!(err.to_string().contains("scheme"), "{err}");
+
+        let err = parse_server("bücher.example").unwrap_err();
+        assert!(err.to_string().contains("Punycode"), "{err}");
     }
 }

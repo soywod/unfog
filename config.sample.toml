@@ -84,11 +84,11 @@ default = true
 #
 # Local collections stored on disk; see
 # <https://vdirsyncer.pimutils.org/en/stable/vdir.html>. Each immediate
-# subdirectory of `home-dir` is one tasklist, each `.ics` file in it one item.
+# subdirectory of `root` is one tasklist, each `.ics` file in it one item.
 # Paths are shell-expanded, so `~` and environment variables both work.
 # --------------------------------------------------------------------------------
 
-vdir.home-dir = "~/.local/share/vdirsyncer/tasks"
+vdir.root = "~/.local/share/vdirsyncer/tasks"
 
 # --------------------------------------------------------------------------------
 # pimdir backend
@@ -149,3 +149,20 @@ vdir.home-dir = "~/.local/share/vdirsyncer/tasks"
 #caldav.tls.provider = "rustls"
 #caldav.tls.rustls.crypto = "ring"
 #caldav.tls.cert = "~/.local/share/ca-certificates/dav.crt"
+#caldav.tls.client.cert = "~/.local/share/certs/client.pem"
+#caldav.tls.client.key = "~/.local/share/certs/client.key.pem"
+
+# ALPN identifiers offered during the TLS handshake, `["http/1.1"]` by default;
+# empty offers none.
+#caldav.alpn = ["http/1.1"]
+
+# Proxy the CalDAV connection goes through: a socks5, socks5h or http URL.
+# Unset, the `all_proxy` and `https_proxy` environment variables apply.
+#caldav.proxy.url = "socks5h://localhost:1080"
+#caldav.proxy.username = "alice"
+#caldav.proxy.password.command = "pass show proxy"
+
+# The account `tls` and `proxy` keys, the same as above, reach every network
+# backend of the account, its own block winning field by field.
+#tls.provider = "rustls"
+#proxy.url = "socks5h://localhost:1080"

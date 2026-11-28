@@ -1134,7 +1134,7 @@ mod cli {
         fs::write(
             &config,
             format!(
-                "[accounts.personal]\ndefault = true\nvdir.home-dir = \"{}\"\n\
+                "[accounts.personal]\ndefault = true\nvdir.root = \"{}\"\n\
                  tasklist.default = \"tasks\"\n{extra}",
                 dir.join("home").display()
             ),
@@ -1267,7 +1267,7 @@ mod rules {
         fs::write(
             &config,
             format!(
-                "[accounts.personal]\ndefault = true\nvdir.home-dir = \"{}\"\n",
+                "[accounts.personal]\ndefault = true\nvdir.root = \"{}\"\n",
                 dir.join("home").display()
             ),
         )
@@ -1425,7 +1425,7 @@ mod low {
         fs::write(
             &config,
             format!(
-                "[accounts.personal]\ndefault = true\nvdir.home-dir = \"{}\"\n",
+                "[accounts.personal]\ndefault = true\nvdir.root = \"{}\"\n",
                 dir.path().join("home").display()
             ),
         )

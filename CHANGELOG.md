@@ -14,7 +14,8 @@ Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log bu
 - Added the CalDAV backend (`caldav` cargo feature): tasks in any calendar taking VTODO, its home set found from a configured server, probed at `.well-known/caldav`, or named outright.
 - Added the vdir backend (`vdir` cargo feature): tasks as `.ics` files, one directory per tasklist.
 - Added the pimdir backend (`pimdir` cargo feature): tasks in a local pimdir store (storage-v1) a sync engine (neverest) fills. A write is queued for the next sync and its text says so, a queued create lists at once with a `null` id and `queued: true` and is edited once a sync applied it, a create of a `UID` the store holds is refused and leaves nothing behind, an edit names the body it read so the sync parks it rather than overwrite a change that landed since, and a body is staged by the store's producer under its staging lock.
-- Added the multi-account TOML configuration, with `pimdir.account` naming the account a store shared by several accounts is read as.
+- Added the multi-account TOML configuration, every key checked, the blocks of a backend the build leaves out read as not built, `-c` naming one file per flag, `tls`, `proxy` and `alpn` per account and per backend, and `pimdir.account` naming the account a store shared by several accounts is read as.
+- Added the first-run welcome: a missing configuration shows how to create it from the shipped sample.
 - Added `account list` and `account check`.
 - Added `tasklist list`, `tasklist create` and `tasklist delete`.
 - Added `task list`, with `--status`, `--due-before` and `--category`.

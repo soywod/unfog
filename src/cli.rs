@@ -3,7 +3,7 @@
 //! The command tree unfog serves and its single dispatch point,
 //! plus the configuration loading every command starts from.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use clap::{CommandFactory, Parser, Subcommand};
@@ -14,8 +14,10 @@ use pimalaya_cli::{
             completion::CompletionCommand, json_schema::JsonSchemaCommand, manual::ManualCommand,
         },
     },
+    error::with_code,
     long_version,
     printer::Printer,
+    welcome::Welcome,
 };
 use pimalaya_config::toml::TomlConfig;
 
@@ -29,6 +31,7 @@ use crate::{
     account::cli::AccountCommand,
     backend::Backend,
     config::{AccountConfig, Config},
+    error,
     gtd::cli::GtdCommand,
     import::ImportCommand,
     json_schema,
@@ -115,6 +118,30 @@ pub fn resolve_account(
     Ok((config, account_config))
 }
 
+/// The sample configuration as a raw file, for `curl` to fetch.
+const SAMPLE_RAW_URL: &str =
+    "https://raw.githubusercontent.com/pimalaya/unfog/master/config.sample.toml";
+
+/// The welcome a person meets when no configuration exists at `path`:
+/// the commands creating it from `sample`, the shipped sample
+/// configuration, or downloading it without one, then the Inbox.
+pub fn welcome<'a>(
+    path: &'a Path,
+    config_paths: &'a [PathBuf],
+    sample: Option<&'a Path>,
+) -> Welcome<'a> {
+    Welcome {
+        bin: "unfog",
+        intro: "Welcome to Unfog, the CLI to manage tasks.",
+        path,
+        config_paths,
+        sample,
+        sample_url: SAMPLE_RAW_URL,
+        next: "Edit it and uncomment the options you need, then list your Inbox:",
+        command: "gtd inbox",
+    }
+}
+
 /// Loads the configuration from the merged `config_paths`.
 ///
 /// A missing one fails with pimalaya-config's `ConfigMissingError`,
@@ -126,7 +153,22 @@ pub fn load_config(config_paths: &[PathBuf]) -> Result<Config> {
 impl UnfogCommand {
     /// Runs the subcommand against the account `-a` names, or the
     /// default one.
+    ///
+    /// An account pimalaya-config could not take carries its code to the
+    /// failure object (pimalaya-cli's `with_code`).
     pub fn execute(
+        self,
+        printer: &mut impl Printer,
+        config_paths: &[PathBuf],
+        account_name: Option<&str>,
+        backend: Backend,
+    ) -> Result<()> {
+        self.run(printer, config_paths, account_name, backend)
+            .map_err(|err| with_code(err, error::code))
+    }
+
+    /// Runs the subcommand, its failure as the backend gave it.
+    fn run(
         self,
         printer: &mut impl Printer,
         config_paths: &[PathBuf],

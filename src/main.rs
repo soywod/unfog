@@ -126,19 +126,40 @@ mod time;
 #[cfg(feature = "vdir")]
 mod vdir;
 
+use std::process;
+
 use anyhow::Result;
 use clap::{CommandFactory, Parser};
-use pimalaya_cli::{error::ErrorReport, log::Logger, printer::StdoutPrinter};
+use pimalaya_cli::{
+    clap::meet_bare_invocation,
+    error::{EXIT_FAILURE, ErrorReport},
+    log::Logger,
+    printer::StdoutPrinter,
+    welcome::{is_wanted, shipped_sample},
+};
+use pimalaya_config::toml::{ConfigMissingError, TomlConfig};
 use simd_cpu::SimdCpu;
 
-use crate::{cli::UnfogCli, error::ErrorCode};
+use crate::{cli::UnfogCli, config::Config, error::ErrorCode};
 
 fn main() {
     let _ = SimdCpu::install_detected();
 
     let cli = UnfogCli::parse();
     let mut printer = StdoutPrinter::new(&cli.json);
+    let config_paths = cli.config.paths.clone();
     let result = run(cli, &mut printer);
+
+    if let Err(err) = &result
+        && let Some(missing) = err.downcast_ref::<ConfigMissingError>()
+        && is_wanted(&printer)
+    {
+        let sample = shipped_sample("unfog");
+        let welcome = cli::welcome(&missing.path, &config_paths, sample.as_deref());
+        eprint!("{welcome}");
+        process::exit(EXIT_FAILURE);
+    }
+
     ErrorReport::<ErrorCode>::eval_coded(&mut printer, result);
 }
 
@@ -150,8 +171,11 @@ fn run(cli: UnfogCli, printer: &mut StdoutPrinter) -> Result<()> {
     let backend = cli.backend;
 
     let Some(command) = cli.command else {
-        UnfogCli::command().print_help()?;
-        return Ok(());
+        let config_missing = || {
+            let config = Config::load(config_paths);
+            config.err().filter(|err| err.is::<ConfigMissingError>())
+        };
+        return meet_bare_invocation(printer, UnfogCli::command(), config_missing);
     };
 
     command.execute(printer, config_paths, account, backend)
