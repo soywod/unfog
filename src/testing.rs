@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::{
     backend::Backend,
-    config::{AccountConfig, Config, TimeConfig, TimeStrategy},
+    config::{AccountConfig, Config, TimeConfig},
     scope::Scope,
 };
 
@@ -236,18 +236,11 @@ pub fn unread(root: &Path, collection: &str, uid: &str) {
         .unwrap();
 }
 
-/// Sets the time options of an account.
-pub fn timed(
-    mut account: AccountConfig,
-    strategy: TimeStrategy,
-    collection: Option<&str>,
-    directory: &Path,
-) -> AccountConfig {
+/// Sets the calendar an account keeps its time entries in.
+pub fn timed(mut account: AccountConfig, collection: &str) -> AccountConfig {
     account.time = TimeConfig {
-        strategy: Some(strategy),
-        collection: collection.map(Into::into),
+        collection: Some(collection.into()),
         account: None,
-        directory: Some(directory.to_path_buf()),
     };
     account
 }

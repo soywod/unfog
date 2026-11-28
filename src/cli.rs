@@ -34,7 +34,7 @@ use crate::{
     json_schema,
     scope::Scope,
     shared::{client::TaskClient, task::cli::TaskCommand, tasklist::cli::TasklistCommand},
-    time::{migrate::TimeMigrateCommand, worktime::WorktimeCommand},
+    time::worktime::WorktimeCommand,
 };
 
 #[derive(Parser, Debug)]
@@ -82,7 +82,6 @@ pub enum UnfogCommand {
     Task(TaskCommand),
     #[command(alias = "wtime")]
     Worktime(WorktimeCommand),
-    Migrate(TimeMigrateCommand),
     Import(ImportCommand),
     #[cfg(feature = "caldav")]
     #[command(subcommand)]
@@ -144,10 +143,6 @@ impl UnfogCommand {
             }
             Self::Task(cmd) => cmd.execute(printer, config_paths, account_name, backend),
             Self::Worktime(cmd) => {
-                let scope = scope()?;
-                cmd.execute(printer, scope)
-            }
-            Self::Migrate(cmd) => {
                 let scope = scope()?;
                 cmd.execute(printer, scope)
             }

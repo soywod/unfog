@@ -23,9 +23,12 @@ pub enum ErrorCode {
     /// bring it, so the caller waits rather than reports a loss.
     #[cfg(feature = "pimdir")]
     BodyPending,
-    /// The task or time entry is a create queued for the next sync, which
+    /// The task is a create queued for the next sync, which
     /// gives it its id: the caller syncs, then edits it.
     ItemQueued,
+    /// `task start` or `import` meets time to keep and an account naming
+    /// no `time.collection` to keep it in: the caller sets one.
+    TimeCollectionMissing,
     /// A write named, by `--if-match`, a version the item no longer has:
     /// the caller reads it again rather than overwrites a change.
     #[cfg(feature = "pimdir")]

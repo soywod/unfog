@@ -28,9 +28,14 @@ Each task SHALL be created in the selected tasklist of the selected backend. A t
 
 ### Requirement: The time entries of an import
 
-`TaskStarted` and each `TaskStopped` closing it SHALL become one time entry of the account's `time.strategy` (spec/time.md), in its place and shape: an event `DTSTART` the start and `DTEND` the stop (none when the store ends with the task running), or a `start` and a `stop` VJOURNAL. A `TaskDid` or `TaskDeleted` closing a started task SHALL add the stop 1.x implied. An entry's `UID` SHALL be the task's `UID` and the start in Unix seconds (`-start` and `-stop` suffixed for a journal pair, the stop's instant in the second), and an entry whose start item the place already holds SHALL be skipped and counted, so an import run twice writes nothing the second time.
+`TaskStarted` and each `TaskStopped` closing it SHALL become one finished entry in the account's `time.collection` (spec/time.md): an event, `DTSTART` the start and `DTEND` the stop. A `TaskDid` or `TaskDeleted` closing a started task SHALL add the stop 1.x implied, and a start the store never closes SHALL become a start, its task running as it did in 1.x. Each `UID` SHALL be the one `task start` and `task stop` mint, and an entry the calendar already holds SHALL be skipped and counted, so an import run twice writes nothing the second time. A store holding time, imported into an account naming no `time.collection` or naming a `time.account`, SHALL be refused, coded `time-collection-missing` for the first, before anything is written, tasks included.
 
 #### Scenario: A worked task
 - GIVEN a store where a task was started at 09:00Z and stopped at 10:00Z
-- WHEN it is imported under the default strategy
-- THEN the local place holds one VEVENT from 09:00Z to 10:00Z related to the task's `UID`, and a second import adds none
+- WHEN it is imported into an account naming a `time.collection`
+- THEN that calendar holds one VEVENT from 09:00Z to 10:00Z related to the task's `UID`, and a second import adds none
+
+#### Scenario: Time with nowhere to go
+- GIVEN the same store and an account naming no `time.collection`
+- WHEN it is imported
+- THEN the import fails coded `time-collection-missing`, and no task is written

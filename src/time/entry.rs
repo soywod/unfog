@@ -1,47 +1,30 @@
 //! # Time entries
 //!
-//! The two shapes a time entry takes (pimdir GUIDE.md §18), how they are
-//! read off stored items and how they are written. Both are tied to the
-//! task by `RELATED-TO` its `UID`, the default `PARENT` relation:
-//!
-//! - an event, a VEVENT with `DTSTART`, `DTEND` once stopped, the task's
-//!   `SUMMARY` and `TRANSP:TRANSPARENT`, so it never reads as busy;
-//! - a journal, a pair of VJOURNALs, `DTSTART` the instant and
-//!   `CATEGORIES:start` or `stop`, as unfog 1.x logged it.
+//! A time entry is a VEVENT tied to its task by `RELATED-TO` its `UID`,
+//! the default `PARENT` relation, carrying the task's `SUMMARY` and
+//! `TRANSP:TRANSPARENT`, so it never reads as busy. It is read two ways:
+//! a start, which states no end, and a finished entry, which does. unfog
+//! keeps no timer: `task start` appends a start, `task stop` appends the
+//! finished entry beside it, and what runs is a start no finished entry
+//! closes, as 1.x read it from its log.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use ical::{
-    component::{IcalComponent, IcalComponentKind, IcalComponentName, vevent::VEVENT},
+    component::{IcalComponent, IcalComponentKind, IcalComponentName},
     param::IcalParam,
     prop::{IcalProp, IcalPropKind},
-    tree::{
-        codec::mode::Escaper,
-        cst::{IcalCst, IcalItem},
-    },
-    value::{IcalValue, text::IcalTextList},
+    tree::cst::IcalCst,
+    value::IcalValue,
 };
 use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
-use pimalaya_cli::error::CodedError;
 
-use crate::{
-    error::ErrorCode,
-    shared::{
-        ical::calendar,
-        task::fields::{names, prop, text, utc_stamp},
-    },
+use crate::shared::{
+    ical::calendar,
+    task::fields::{prop, text, utc_stamp},
 };
 
-/// The shape of a time entry.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Shape {
-    /// One VEVENT, its `DTEND` the stop.
-    Event,
-    /// A VJOURNAL for the start and one for the stop.
-    Journal,
-}
-
 /// A stored item, as a time place lists it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct RawItem {
     /// The handle the place addresses it by, `None` for a pimdir create
     /// queued for the next sync.
@@ -52,26 +35,10 @@ pub struct RawItem {
     pub contents: Vec<u8>,
 }
 
-impl RawItem {
-    /// The handle a write addresses the item by, refused for a pimdir
-    /// create queued for the next sync: it has none until a sync applied
-    /// it.
-    pub fn handle(&self) -> Result<&str> {
-        self.id.as_deref().ok_or_else(|| {
-            CodedError::new(
-                ErrorCode::ItemQueued,
-                "The time entry is a create queued for the next sync, which gives it an id; \
-                 run a sync, then change it",
-            )
-            .into()
-        })
-    }
-}
-
-/// One span of work on a task.
+/// One time entry: a start, or a finished span of work on a task.
 #[derive(Clone, Debug)]
 pub struct TimeEntry {
-    /// The entry's `UID`, the start's for a journal pair.
+    /// The entry's `UID`.
     pub uid: String,
     /// The `UID` of the task.
     pub task: String,
@@ -79,37 +46,52 @@ pub struct TimeEntry {
     pub summary: String,
     /// When the work started.
     pub start: Timestamp,
-    /// When it stopped, `None` while it runs.
+    /// When it stopped, `None` for a start.
     pub end: Option<Timestamp>,
-    /// Its shape.
-    pub shape: Shape,
-    /// The items holding it: the event, or the start then the stop.
-    pub items: Vec<RawItem>,
+    /// The item holding it.
+    pub item: RawItem,
 }
 
-/// One VJOURNAL of a pair.
-struct Mark {
-    uid: String,
-    task: String,
-    summary: String,
-    at: Timestamp,
-    start: bool,
-    item: RawItem,
+impl TimeEntry {
+    /// Whether this is a start, an entry stating no end.
+    pub fn is_start(&self) -> bool {
+        self.end.is_none()
+    }
+
+    /// Whether `finished` closes this start: a finished entry of the
+    /// same task started at the same instant.
+    pub fn is_closed_by(&self, finished: &TimeEntry) -> bool {
+        self.is_start()
+            && !finished.is_start()
+            && finished.task == self.task
+            && finished.start == self.start
+    }
+}
+
+/// The `UID` of the finished entry of `task` started at `start`: the
+/// task's `UID` and the start in Unix seconds, so a write repeated after
+/// a crash names the entry it already wrote.
+pub fn entry_uid(task: &str, start: Timestamp) -> String {
+    format!("{task}-{}", start.as_second())
+}
+
+/// The `UID` of the start of `task` at `start`, the finished entry's
+/// followed by `-start`.
+pub fn start_uid(task: &str, start: Timestamp) -> String {
+    format!("{}-start", entry_uid(task, start))
 }
 
 /// The time entries `items` hold, in no particular order.
 ///
 /// A VEVENT is an entry when it is transparent and relates to a task, its
-/// `DTEND`, else its `DURATION`, its end: an opaque event is someone's
-/// time, and one whose end does not read is left alone. A VJOURNAL is half
-/// of one when it relates to a task and carries `start` or `stop` (any
-/// case): the marks of a task pair in time order, a start left without a
-/// stop running, a start meeting another start ending at it, and a stop
-/// with no start passed over. Every other item is not a time entry, and
-/// whether the related task exists is the caller's question.
+/// `DTEND`, else its `DURATION`, its end, a start when it states neither.
+/// An opaque event is someone's time, never an entry, whatever it relates
+/// to; an event whose end does not read (a whole day, a duration naming a
+/// year) is left alone rather than read as running. Every other
+/// component, a VJOURNAL included, is no entry, and whether the related
+/// task exists is the caller's question.
 pub fn parse(items: Vec<RawItem>) -> Vec<TimeEntry> {
     let mut entries = Vec::new();
-    let mut marks = Vec::new();
 
     for item in items {
         let Ok(cst) = IcalCst::parse(&item.contents) else {
@@ -121,9 +103,6 @@ pub fn parse(items: Vec<RawItem>) -> Vec<TimeEntry> {
             component
                 .name
                 .eq_ignore_ascii_case(&IcalComponentKind::VEvent)
-                || component
-                    .name
-                    .eq_ignore_ascii_case(&IcalComponentKind::VJournal)
         }) else {
             continue;
         };
@@ -131,122 +110,41 @@ pub fn parse(items: Vec<RawItem>) -> Vec<TimeEntry> {
         let Some(task) = value(component, "RELATED-TO") else {
             continue;
         };
+
+        if !value(component, "TRANSP")
+            .is_some_and(|transp| transp.eq_ignore_ascii_case("TRANSPARENT"))
+        {
+            continue;
+        }
+
         let Some(start) = component
             .props
             .iter()
             .find(|p| p.name.eq_ignore_ascii_case("DTSTART"))
+            .and_then(instant)
         else {
             continue;
         };
-        let Some(start) = instant(start) else {
+
+        let Ok(end) = end(component, start) else {
             continue;
         };
 
-        let uid = value(component, "UID").unwrap_or_default();
-        let summary = value(component, "SUMMARY").unwrap_or_default();
-
-        if component
-            .name
-            .eq_ignore_ascii_case(&IcalComponentKind::VEvent)
-        {
-            // NOTE: an opaque event is someone's time, never an entry,
-            // whatever it relates to.
-            if !value(component, "TRANSP")
-                .is_some_and(|transp| transp.eq_ignore_ascii_case("TRANSPARENT"))
-            {
-                continue;
-            }
-
-            // NOTE: an end that does not read (a whole day, a duration
-            // naming a year) leaves the event alone rather than running.
-            let Ok(end) = end(component, start) else {
-                continue;
-            };
-
-            entries.push(TimeEntry {
-                uid,
-                task,
-                summary,
-                start,
-                end,
-                shape: Shape::Event,
-                items: vec![item.clone()],
-            });
-            continue;
-        }
-
-        let mark = categories(component).iter().find_map(|category| {
-            match category.to_lowercase().trim() {
-                "start" => Some(true),
-                "stop" => Some(false),
-                _ => None,
-            }
+        entries.push(TimeEntry {
+            uid: value(component, "UID").unwrap_or_default(),
+            task,
+            summary: value(component, "SUMMARY").unwrap_or_default(),
+            start,
+            end,
+            item: item.clone(),
         });
-
-        if let Some(start_mark) = mark {
-            marks.push(Mark {
-                uid,
-                task,
-                summary,
-                at: start,
-                start: start_mark,
-                item: item.clone(),
-            });
-        }
-    }
-
-    marks.sort_by(|a, b| (&a.task, a.at, !a.start).cmp(&(&b.task, b.at, !b.start)));
-
-    let mut open: Option<Mark> = None;
-
-    for mark in marks {
-        if let Some(started) = open.take_if(|started| started.task != mark.task) {
-            entries.push(journal_entry(started, None));
-        }
-
-        match (open.take(), mark.start) {
-            (Some(started), true) => {
-                let at = mark.at;
-                entries.push(journal_entry(started, Some((at, None))));
-                open = Some(mark);
-            }
-            (Some(started), false) => {
-                let at = mark.at;
-                entries.push(journal_entry(started, Some((at, Some(mark.item)))));
-            }
-            (None, true) => open = Some(mark),
-            (None, false) => (),
-        }
-    }
-
-    if let Some(started) = open {
-        entries.push(journal_entry(started, None));
     }
 
     entries
 }
 
-/// The entry a start mark opens, closed at `end` by the stop item given.
-fn journal_entry(start: Mark, end: Option<(Timestamp, Option<RawItem>)>) -> TimeEntry {
-    let mut items = vec![start.item];
-    let end = end.map(|(at, stop)| {
-        items.extend(stop);
-        at
-    });
-
-    TimeEntry {
-        uid: start.uid,
-        task: start.task,
-        summary: start.summary,
-        start: start.at,
-        end,
-        shape: Shape::Journal,
-        items,
-    }
-}
-
 /// The end of an event started at `start`: its `DTEND`, else its start
-/// plus its `DURATION`, `None` while it runs. An end the event states but
+/// plus its `DURATION`, `None` for a start. An end the event states but
 /// that does not read is an error.
 fn end(component: &IcalComponent<'_>, start: Timestamp) -> Result<Option<Timestamp>, ()> {
     let find = |name: &str| {
@@ -286,26 +184,11 @@ fn value(component: &IcalComponent<'_>, name: &str) -> Option<String> {
         IcalValue::Text(text) => text.0.to_string(),
         IcalValue::TextList(list) => list.0.join(","),
         IcalValue::Uri(uri) => uri.0.to_string(),
-        IcalValue::Unknown(_) => return None,
         _ => return None,
     };
 
     let value = value.trim().to_owned();
     (!value.is_empty()).then_some(value)
-}
-
-/// Every `CATEGORIES` value of a component.
-fn categories(component: &IcalComponent<'_>) -> Vec<String> {
-    component
-        .props
-        .iter()
-        .filter(|prop| prop.name.eq_ignore_ascii_case("CATEGORIES"))
-        .flat_map(|prop| match &prop.value {
-            IcalValue::TextList(list) => list.0.iter().map(|value| value.to_string()).collect(),
-            IcalValue::Text(text) => vec![text.0.to_string()],
-            _ => Vec::new(),
-        })
-        .collect()
 }
 
 /// The instant a date-time property names: UTC with a trailing `Z`, in
@@ -341,8 +224,9 @@ pub fn instant(prop: &IcalProp<'_>) -> Option<Timestamp> {
         .map(|zoned| zoned.timestamp())
 }
 
-/// An event entry for the task `task` of summary `summary`, started at
-/// `start` and stopped at `end`, stamped at `now`.
+/// A time entry of `uid` for the task `task` of summary `summary`,
+/// started at `start`, finished at `end` or a start without one, stamped
+/// at `now`.
 pub fn event(
     uid: &str,
     task: &str,
@@ -367,67 +251,13 @@ pub fn event(
         text(IcalPropKind::RelatedTo, task),
     ]);
 
-    wrap(IcalComponentKind::VEvent, props)
-}
-
-/// One VJOURNAL of a pair: `start` or `stop` at `at`, for the task `task`
-/// of summary `summary`.
-pub fn journal(uid: &str, task: &str, summary: &str, at: Timestamp, start: bool) -> Vec<u8> {
-    let mark = match start {
-        true => "start",
-        false => "stop",
+    let component = IcalComponent {
+        name: IcalComponentName::Kind(IcalComponentKind::VEvent),
+        props,
+        components: Vec::new(),
     };
 
-    let props = vec![
-        text(IcalPropKind::Uid, uid),
-        prop(IcalPropKind::DtStamp, Vec::new(), utc_stamp(at)),
-        prop(IcalPropKind::DtStart, Vec::new(), utc_stamp(at)),
-        text(IcalPropKind::Summary, summary),
-        prop(
-            IcalPropKind::Categories,
-            Vec::new(),
-            IcalValue::TextList(IcalTextList(vec![mark.into()])),
-        ),
-        text(IcalPropKind::RelatedTo, task),
-    ];
-
-    wrap(IcalComponentKind::VJournal, props)
-}
-
-/// Stops the running event of `contents` at `end`, stamped at `end`: its
-/// `DTEND` written after its `DTSTART`, its `DTSTAMP` set where it stood,
-/// every other line kept.
-pub fn stop_event(contents: &[u8], end: Timestamp) -> Result<Vec<u8>> {
-    let mut cst = IcalCst::parse(contents).context("Parse time entry error")?;
-    let escaper = Escaper::for_version(cst.version());
-    let line =
-        |kind: IcalPropKind| IcalItem::Prop(prop(kind, Vec::new(), utc_stamp(end)).encode(escaper));
-
-    let vevent = cst
-        .component_mut::<VEVENT>()
-        .context("Find the time entry's VEVENT error")?;
-
-    vevent
-        .items
-        .retain(|item| !names(item, &IcalPropKind::DtEnd) && !names(item, &IcalPropKind::Duration));
-
-    match vevent
-        .items
-        .iter()
-        .position(|item| names(item, &IcalPropKind::DtStamp))
-    {
-        Some(at) => vevent.items[at] = line(IcalPropKind::DtStamp),
-        None => vevent.items.insert(0, line(IcalPropKind::DtStamp)),
-    }
-
-    let at = vevent
-        .items
-        .iter()
-        .position(|item| names(item, &IcalPropKind::DtStart))
-        .map_or(vevent.items.len(), |at| at + 1);
-    vevent.items.insert(at, line(IcalPropKind::DtEnd));
-
-    Ok(cst.to_bytes())
+    IcalCst::from(calendar(vec![component])).to_bytes()
 }
 
 /// The `UID` of the first component of `contents`.
@@ -439,24 +269,13 @@ pub fn uid_of(contents: &[u8]) -> Option<String> {
         .find_map(|component| value(component, "UID"))
 }
 
-/// A calendar holding one component of `kind` made of `props`.
-fn wrap(kind: IcalComponentKind, props: Vec<IcalProp<'static>>) -> Vec<u8> {
-    let component = IcalComponent {
-        name: IcalComponentName::Kind(kind),
-        props,
-        components: Vec::new(),
-    };
-
-    IcalCst::from(calendar(vec![component])).to_bytes()
-}
-
 #[cfg(test)]
 mod tests {
     use jiff::Timestamp;
 
     use crate::{
         shared::ical::check,
-        time::entry::{RawItem, Shape, event, journal, parse, stop_event},
+        time::entry::{RawItem, entry_uid, event, parse, start_uid},
     };
 
     fn at(stamp: &str) -> Timestamp {
@@ -471,84 +290,55 @@ mod tests {
         }
     }
 
+    /// A start states no end, the finished entry beside it its end, and
+    /// the finished entry closes the start: same task, same instant.
     #[test]
-    fn a_running_event_has_no_end_and_a_stop_writes_it_after_the_start() {
-        let running = event(
-            "e1",
-            "task-1",
-            "Paint the hallway",
-            at("2026-10-28T09:00:00Z"),
-            None,
-            at("2026-10-28T09:00:00Z"),
-        );
-        let text = String::from_utf8(running.clone()).unwrap();
+    fn a_finished_entry_closes_the_start_of_its_instant() {
+        let start = at("2026-10-28T09:00:00Z");
+        let end = at("2026-10-28T10:30:00Z");
 
-        assert!(check(&running).is_empty(), "{:?}", check(&running));
+        let begun = event(
+            &start_uid("task-1", start),
+            "task-1",
+            "Write",
+            start,
+            None,
+            start,
+        );
+        let text = String::from_utf8(begun.clone()).unwrap();
+        assert!(check(&begun).is_empty(), "{:?}", check(&begun));
         assert!(text.contains("TRANSP:TRANSPARENT\r\n"), "{text}");
         assert!(text.contains("RELATED-TO:task-1\r\n"), "{text}");
         assert!(!text.contains("DTEND"), "{text}");
 
-        let entries = parse(vec![raw("e1.ics", running.clone())]);
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].end, None);
-        assert_eq!(entries[0].shape, Shape::Event);
+        let uid = entry_uid("task-1", start);
+        let finished = event(&uid, "task-1", "Write", start, Some(end), end);
+        let uid = entry_uid("task-1", end);
+        let later = event(&uid, "task-1", "Write", end, Some(end), end);
 
-        let stopped = stop_event(&running, at("2026-10-28T10:30:00Z")).unwrap();
-        let text = String::from_utf8(stopped.clone()).unwrap();
-        assert_eq!(
-            text,
-            String::from_utf8(running).unwrap().replace(
-                "DTSTAMP:20261028T090000Z\r\nDTSTART:20261028T090000Z\r\n",
-                "DTSTAMP:20261028T103000Z\r\nDTSTART:20261028T090000Z\r\n\
-                     DTEND:20261028T103000Z\r\n"
-            )
-        );
-
-        let entries = parse(vec![raw("e1.ics", stopped)]);
-        assert_eq!(entries[0].end, Some(at("2026-10-28T10:30:00Z")));
+        let entries = parse(vec![
+            raw("s.ics", begun),
+            raw("f.ics", finished),
+            raw("l.ics", later),
+        ]);
+        assert_eq!(entries.len(), 3);
+        assert!(entries[0].is_start());
+        assert_eq!(entries[0].uid, "task-1-1793178000-start");
+        assert_eq!(entries[1].end, Some(end));
+        assert!(entries[0].is_closed_by(&entries[1]));
+        assert!(!entries[0].is_closed_by(&entries[2]));
     }
 
+    /// A VJOURNAL is no entry, whatever it relates to and carries: the
+    /// shape 1.x logged and 2.x no longer writes.
     #[test]
-    fn journal_marks_pair_per_task_in_time_order() {
-        let items = vec![
-            raw(
-                "4",
-                journal("j4", "b", "B", at("2026-10-28T12:00:00Z"), true),
-            ),
-            raw(
-                "2",
-                journal("j2", "a", "A", at("2026-10-28T10:00:00Z"), false),
-            ),
-            raw(
-                "1",
-                journal("j1", "a", "A", at("2026-10-28T09:00:00Z"), true),
-            ),
-            raw(
-                "0",
-                journal("j0", "a", "A", at("2026-10-28T08:00:00Z"), false),
-            ),
-            raw(
-                "3",
-                journal("j3", "a", "A", at("2026-10-28T11:00:00Z"), true),
-            ),
-        ];
+    fn a_journal_is_no_time_entry() {
+        let journal = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//y//EN\r\n\
+            BEGIN:VJOURNAL\r\nUID:j\r\nDTSTAMP:20261028T080000Z\r\n\
+            DTSTART:20261028T090000Z\r\nCATEGORIES:start\r\nRELATED-TO:task-1\r\n\
+            END:VJOURNAL\r\nEND:VCALENDAR\r\n";
 
-        assert!(check(&items[0].contents).is_empty());
-
-        let mut entries: Vec<(String, Option<Timestamp>, usize)> = parse(items)
-            .into_iter()
-            .map(|entry| (entry.uid, entry.end, entry.items.len()))
-            .collect();
-        entries.sort();
-
-        assert_eq!(
-            entries,
-            [
-                ("j1".into(), Some(at("2026-10-28T10:00:00Z")), 2),
-                ("j3".into(), None, 1),
-                ("j4".into(), None, 1),
-            ]
-        );
+        assert!(parse(vec![raw("j.ics", journal.to_vec())]).is_empty());
     }
 
     #[test]

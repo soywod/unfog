@@ -11,7 +11,7 @@ pub mod store;
 use core::fmt;
 use std::{collections::HashSet, fs, path::PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::Parser;
 use ical::{
     component::{IcalComponent, IcalComponentKind, IcalComponentName},
@@ -28,21 +28,20 @@ use jiff::Timestamp;
 use log::{info, warn};
 #[cfg(feature = "pimdir")]
 use pimalaya_cli::error::code_of;
-use pimalaya_cli::printer::Printer;
+use pimalaya_cli::{printer::Printer, sanitize};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 #[cfg(feature = "pimdir")]
 use crate::error::ErrorCode;
 use crate::{
-    config::TimeStrategy,
     import::store::{ImportEvent, ImportFormat, read_store},
     shared::{
         arg::TasklistIdArg, client::TaskClient, ical::calendar, item::TaskItemQuery, task::Task,
     },
     time::{
-        entry::{Shape, event, journal, uid_of},
-        place::TimePlace,
+        entry::{entry_uid, event, start_uid, uid_of},
+        place::missing,
     },
 };
 
@@ -55,13 +54,16 @@ use crate::{
 /// tasklist already holds is skipped, so an import run twice writes
 /// nothing the second time.
 ///
-/// The time 1.x tracked (`start`, `stop`) becomes time entries of the
-/// account's `time.strategy`, one per start and the stop that closed it,
-/// each keyed on its task and its start, so a second run skips them too.
+/// The time 1.x tracked (`start`, `stop`) becomes time entries in the
+/// calendar `time.collection` names, a finished one per start and the
+/// stop that closed it, a start for one the store leaves running, each
+/// keyed on its task and its start, so a second run skips them too. A
+/// store holding time is refused before anything is written when the
+/// account names no such calendar.
 /// The store is only read.
 ///
 /// JSON output: `{"format", "created", "skipped", "timeEntries",
-/// "timeWritten", "timeSkipped", "strategy", "place"}`.
+/// "timeWritten", "timeSkipped", "collection"}`.
 #[derive(Debug, Parser)]
 pub struct ImportCommand {
     #[command(flatten)]
@@ -88,6 +90,13 @@ impl ImportCommand {
             self.store.display()
         );
 
+        let spans = folded.spans();
+        let collection = match spans.is_empty() {
+            true => None,
+            false => Some(time_collection(&client)?),
+        };
+        let now = Timestamp::now();
+
         let query = TaskItemQuery {
             kind: Some(IcalComponentKind::VTodo),
             ..Default::default()
@@ -100,7 +109,6 @@ impl ImportCommand {
             .map(|task| task.uid)
             .collect();
 
-        let now = Timestamp::now();
         let (mut created, mut skipped) = (0, 0);
 
         for task in &folded.tasks {
@@ -121,37 +129,27 @@ impl ImportCommand {
             }
         }
 
-        let spans = folded.spans();
-        let strategy = client.account.time_strategy();
-        let (mut time_written, mut time_skipped) = (0, 0);
-        let mut place = None;
+        let mut time_written = 0;
+        let mut time_skipped = 0;
 
-        if !spans.is_empty() {
-            let (target, shape) = TimePlace::of(&client, strategy)?;
-
-            let known: HashSet<String> = target
-                .list(&mut client)?
+        if let Some(collection) = &collection {
+            let known: HashSet<String> = client
+                .list_items(collection, Default::default())?
                 .iter()
                 .filter_map(|item| uid_of(&item.contents))
                 .collect();
 
             for span in &spans {
-                let items = span.items(shape, now);
+                let (uid, contents) = span.item(now);
 
-                // NOTE: the start's item names the entry, so an entry a
-                // first run wrote is skipped whole by a second one.
-                if items.first().is_some_and(|(uid, _)| known.contains(uid)) {
+                if known.contains(&uid) {
                     time_skipped += 1;
                     continue;
                 }
 
-                for (_, contents) in items {
-                    target.create(&mut client, contents)?;
-                }
+                client.create_item(collection, contents)?;
                 time_written += 1;
             }
-
-            place = Some(target.describe());
         }
 
         printer.out(ImportOutput {
@@ -164,9 +162,26 @@ impl ImportCommand {
             time_entries: spans.len(),
             time_written,
             time_skipped,
-            strategy,
-            place,
+            collection,
         })
+    }
+}
+
+/// The calendar the time of an import goes to: the account's
+/// `time.collection`, refused coded `time-collection-missing` when it
+/// names none, and refused when `time.account` names another account,
+/// which an import, running on one account, does not reach.
+fn time_collection(client: &TaskClient) -> Result<String> {
+    if client.account.time_account.is_some() {
+        bail!(
+            "time.account names the account holding time.collection, which an import does not \
+             reach; import the time into a calendar of this account, then unset time.account"
+        );
+    }
+
+    match &client.account.time_collection {
+        Some(collection) => Ok(collection.clone()),
+        None => Err(missing(None)),
     }
 }
 
@@ -184,32 +199,17 @@ pub struct ImportSpan {
 }
 
 impl ImportSpan {
-    /// The items spelling the span in `shape`, each with its `UID`: the
-    /// task's `UID` and the instant, so a second import finds them.
-    pub fn items(&self, shape: Shape, now: Timestamp) -> Vec<(String, Vec<u8>)> {
-        let key = |at: Timestamp| format!("{}-{}", self.uid, at.as_second());
+    /// The entry spelling the span, with its `UID`, the one `task start`
+    /// and `task stop` mint: a finished entry, or a start for a span the
+    /// store leaves running, so a second import finds it.
+    pub fn item(&self, now: Timestamp) -> (String, Vec<u8>) {
+        let uid = match self.end {
+            Some(_) => entry_uid(&self.uid, self.start),
+            None => start_uid(&self.uid, self.start),
+        };
 
-        match shape {
-            Shape::Event => {
-                let uid = key(self.start);
-                let contents = event(&uid, &self.uid, &self.summary, self.start, self.end, now);
-                vec![(uid, contents)]
-            }
-            Shape::Journal => {
-                let mut items = Vec::new();
-                let uid = format!("{}-start", key(self.start));
-                let contents = journal(&uid, &self.uid, &self.summary, self.start, true);
-                items.push((uid, contents));
-
-                if let Some(end) = self.end {
-                    let uid = format!("{}-stop", key(end));
-                    let contents = journal(&uid, &self.uid, &self.summary, end, false);
-                    items.push((uid, contents));
-                }
-
-                items
-            }
-        }
+        let contents = event(&uid, &self.uid, &self.summary, self.start, self.end, now);
+        (uid, contents)
     }
 }
 
@@ -500,13 +500,11 @@ pub struct ImportOutput {
     pub time_entries: usize,
     /// How many time entries were written.
     pub time_written: usize,
-    /// How many time entries the place already held, by `UID`.
+    /// How many time entries the calendar already held, by `UID`.
     pub time_skipped: usize,
-    /// The time strategy they were written with.
-    pub strategy: TimeStrategy,
-    /// Where they were written, when the store held any.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub place: Option<String>,
+    /// The calendar they were written to, `null` when the store held
+    /// none.
+    pub collection: Option<String>,
 }
 
 impl fmt::Display for ImportOutput {
@@ -517,11 +515,13 @@ impl fmt::Display for ImportOutput {
             self.created, self.format, self.skipped
         )?;
 
-        match &self.place {
-            Some(place) => writeln!(
+        match &self.collection {
+            Some(collection) => writeln!(
                 f,
-                "Wrote {} time entries to {place} (the `{}` strategy), {} already there",
-                self.time_written, self.strategy, self.time_skipped
+                "Wrote {} time entries to calendar `{}`, {} already there",
+                self.time_written,
+                sanitize::text(collection),
+                self.time_skipped
             ),
             None => Ok(()),
         }
@@ -535,7 +535,6 @@ mod tests {
     use crate::{
         import::{ImportFold, store::read_store},
         shared::ical::check,
-        time::entry::Shape,
     };
 
     const STORE: &str = include_str!("../tests/fixtures/store-1.x");
@@ -633,19 +632,13 @@ mod tests {
         assert_eq!(spans[0].summary, "Write the annual report");
 
         let now = at("2026-10-28T00:00:00Z");
-        let event = &spans[0].items(Shape::Event, now)[0];
+        let event = spans[0].item(now);
         let text = String::from_utf8(event.1.clone()).unwrap();
         assert_eq!(event.0, format!("{report}-1606899600"));
         assert!(check(&event.1).is_empty(), "{text}");
         assert!(text.contains("DTSTART:20201202T090000Z\r\n"), "{text}");
         assert!(text.contains("DTEND:20201202T100000Z\r\n"), "{text}");
         assert!(text.contains(&format!("RELATED-TO:{report}\r\n")), "{text}");
-
-        let journal = spans[0].items(Shape::Journal, now);
-        assert_eq!(journal.len(), 2);
-        let stop = String::from_utf8(journal[1].1.clone()).unwrap();
-        assert!(stop.contains("CATEGORIES:stop\r\n"), "{stop}");
-        assert!(check(&journal[1].1).is_empty(), "{stop}");
     }
 
     #[test]
@@ -672,10 +665,12 @@ mod tests {
         use serde::Serialize;
 
         use ical::component::IcalComponentKind;
+        use pimalaya_cli::error::code_of;
 
         use crate::{
             backend::Backend,
-            config::{AccountConfig, Config, TimeConfig, TimeStrategy, VdirConfig},
+            config::{AccountConfig, Config, TimeConfig, VdirConfig},
+            error::ErrorCode,
             import::ImportCommand,
             shared::{client::TaskClient, item::TaskItemQuery},
         };
@@ -700,70 +695,68 @@ mod tests {
             }
         }
 
-        fn client(dir: &tempfile::TempDir, strategy: TimeStrategy) -> TaskClient {
+        fn client(dir: &tempfile::TempDir, collection: Option<&str>) -> TaskClient {
             let account = AccountConfig {
                 vdir: Some(VdirConfig {
                     home_dir: dir.path().join("home"),
                 }),
                 time: TimeConfig {
-                    strategy: Some(strategy),
-                    collection: Some("tasks".into()),
+                    collection: collection.map(Into::into),
                     account: None,
-                    directory: Some(dir.path().join("time")),
                 },
                 ..Default::default()
             };
             TaskClient::new(Config::default(), account, Backend::Auto).unwrap()
         }
 
-        fn import(dir: &tempfile::TempDir, strategy: TimeStrategy) -> Result<()> {
+        fn import(dir: &tempfile::TempDir, collection: Option<&str>) -> Result<()> {
             let store = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/store-1.x");
             ImportCommand::try_parse_from(["import", "-l", "tasks", store])
                 .unwrap()
-                .execute(&mut Quiet, client(dir, strategy))
+                .execute(&mut Quiet, client(dir, collection))
         }
 
-        fn items(dir: &tempfile::TempDir, kind: IcalComponentKind) -> usize {
+        fn items(dir: &tempfile::TempDir, tasklist: &str, kind: IcalComponentKind) -> usize {
             let query = TaskItemQuery {
                 kind: Some(kind),
                 ..Default::default()
             };
-            client(dir, TimeStrategy::Local)
-                .list_items("tasks", query)
-                .unwrap()
-                .len()
+            client(dir, None).list_items(tasklist, query).unwrap().len()
         }
 
         #[test]
-        fn an_import_writes_every_task_and_time_entry_once_locally_by_default() {
+        fn an_import_writes_every_task_and_time_entry_once() {
             let dir = tempfile::tempdir().unwrap();
             std::fs::create_dir_all(dir.path().join("home/tasks")).unwrap();
+            std::fs::create_dir_all(dir.path().join("home/time")).unwrap();
 
-            import(&dir, TimeStrategy::Local).unwrap();
+            import(&dir, Some("time")).unwrap();
 
-            assert_eq!(items(&dir, IcalComponentKind::VTodo), 4);
-            let time = std::fs::read_dir(dir.path().join("time")).unwrap().count();
-            assert_eq!(time, 2);
+            assert_eq!(items(&dir, "tasks", IcalComponentKind::VTodo), 4);
+            assert_eq!(items(&dir, "time", IcalComponentKind::VEvent), 2);
+            assert_eq!(items(&dir, "time", IcalComponentKind::VJournal), 0);
 
-            // NOTE: a second run finds every task and every entry there.
-            import(&dir, TimeStrategy::Local).unwrap();
+            import(&dir, Some("time")).unwrap();
 
-            assert_eq!(items(&dir, IcalComponentKind::VTodo), 4);
-            let time = std::fs::read_dir(dir.path().join("time")).unwrap().count();
-            assert_eq!(time, 2);
+            assert_eq!(items(&dir, "tasks", IcalComponentKind::VTodo), 4);
+            assert_eq!(items(&dir, "time", IcalComponentKind::VEvent), 2);
         }
 
+        /// A store holding time, imported into an account naming no
+        /// calendar for it, is refused coded before any task is written.
         #[test]
-        fn an_import_under_the_journal_strategy_writes_vjournal_pairs() {
+        fn an_import_of_time_with_nowhere_to_go_writes_nothing() {
             let dir = tempfile::tempdir().unwrap();
             std::fs::create_dir_all(dir.path().join("home/tasks")).unwrap();
 
-            import(&dir, TimeStrategy::Journal).unwrap();
-            import(&dir, TimeStrategy::Journal).unwrap();
+            let err = import(&dir, None).unwrap_err();
 
-            assert_eq!(items(&dir, IcalComponentKind::VTodo), 4);
-            assert_eq!(items(&dir, IcalComponentKind::VJournal), 4);
-            assert!(!dir.path().join("time").exists());
+            assert_eq!(
+                code_of(&err),
+                Some(ErrorCode::TimeCollectionMissing),
+                "{err:#}"
+            );
+            assert_eq!(items(&dir, "tasks", IcalComponentKind::VTodo), 0);
         }
     }
 
@@ -775,7 +768,7 @@ mod tests {
         use super::{STORE, fold};
         use crate::{
             import::ImportCommand,
-            testing::{Kept, config, pimdir_account, scope, unread},
+            testing::{Kept, config, pimdir_account, scope, timed, unread},
         };
 
         /// A task the store holds unread, its body not downloaded yet, is
@@ -783,8 +776,8 @@ mod tests {
         #[test]
         fn an_import_skips_a_task_the_store_holds_unread() {
             let dir = tempfile::tempdir().unwrap();
-            let account = pimdir_account(dir.path(), &["tasks"], &[]);
-            let config = config(vec![("personal", account)]);
+            let account = pimdir_account(dir.path(), &["tasks", "time"], &[]);
+            let config = config(vec![("personal", timed(account, "time"))]);
             let held = fold().tasks[0].uid.clone();
             unread(dir.path(), "tasks", &held);
 

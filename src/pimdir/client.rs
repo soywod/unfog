@@ -110,9 +110,9 @@ impl PimdirClient {
 /// code.
 ///
 /// A store that exists keeps what no sync brings back, the writes queued
-/// for its next sync and the time entries kept on this device, so the
-/// message says that deleting it loses them. A database another program
-/// wrote (`store-foreign`) holds none of them, and is not said to.
+/// for its next sync, so the message says that deleting it loses them. A
+/// database another program wrote (`store-foreign`) holds none, and is
+/// not said to.
 pub(crate) fn open_error(root: &Path, err: PimdirError) -> anyhow::Error {
     let holds_nothing = matches!(
         err,
@@ -125,8 +125,7 @@ pub(crate) fn open_error(root: &Path, err: PimdirError) -> anyhow::Error {
     match holds_nothing {
         true => err.context(format!("Open pimdir store `{}`", root.display())),
         false => err.context(format!(
-            "Open pimdir store `{}`; deleting it would lose the writes queued for its next \
-             sync and the time entries kept on this device",
+            "Open pimdir store `{}`; deleting it would lose the writes queued for its next sync",
             root.display()
         )),
     }

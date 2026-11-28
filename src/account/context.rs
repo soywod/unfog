@@ -7,12 +7,10 @@
 //! an unset field stays distinguishable from a set one and the global
 //! block keeps overriding nothing it did not name.
 
-use std::path::PathBuf;
-
 use anyhow::{Result, bail};
 use pimalaya_config::command::CommandConfig;
 
-use crate::config::{AccountConfig, Config, TimeStrategy};
+use crate::config::{AccountConfig, Config};
 
 /// A configuration resolved for one run: every option a command reads,
 /// each still unset until an accessor supplies its default.
@@ -26,14 +24,10 @@ pub struct Account {
     pub task_composer: Option<CommandConfig>,
     /// Tasklist `capture` writes to.
     pub capture_tasklist: Option<String>,
-    /// Where `task start` writes a time entry.
-    pub time_strategy: Option<TimeStrategy>,
-    /// The calendar the `event` and `journal` strategies write to.
+    /// The calendar time entries are kept in.
     pub time_collection: Option<String>,
     /// The account holding `time_collection`, when not this one.
     pub time_account: Option<String>,
-    /// The directory of the `local` strategy outside pimdir.
-    pub time_directory: Option<PathBuf>,
 }
 
 impl Account {
@@ -43,10 +37,8 @@ impl Account {
             tasklist_default: other.tasklist_default.or(self.tasklist_default),
             task_composer: other.task_composer.or(self.task_composer),
             capture_tasklist: other.capture_tasklist.or(self.capture_tasklist),
-            time_strategy: other.time_strategy.or(self.time_strategy),
             time_collection: other.time_collection.or(self.time_collection),
             time_account: other.time_account.or(self.time_account),
-            time_directory: other.time_directory.or(self.time_directory),
         }
     }
 
@@ -79,30 +71,6 @@ impl Account {
 
         Ok(composer)
     }
-
-    /// The strategy `task start` writes a time entry with, `local` by default.
-    pub fn time_strategy(&self) -> TimeStrategy {
-        self.time_strategy.unwrap_or_default()
-    }
-
-    /// The directory the `local` strategy keeps its entries in outside
-    /// the pimdir backend: `time.directory`, else
-    /// `$XDG_DATA_HOME/unfog/time`, else `~/.local/share/unfog/time`.
-    pub fn time_directory(&self) -> Result<PathBuf> {
-        if let Some(dir) = &self.time_directory {
-            return Ok(dir.clone());
-        }
-
-        let data = match std::env::var_os("XDG_DATA_HOME").filter(|dir| !dir.is_empty()) {
-            Some(dir) => PathBuf::from(dir),
-            None => match std::env::var_os("HOME") {
-                Some(home) => PathBuf::from(home).join(".local").join("share"),
-                None => bail!("Cannot locate the time directory; set time.directory"),
-            },
-        };
-
-        Ok(data.join("unfog").join("time"))
-    }
 }
 
 impl From<Config> for Account {
@@ -111,10 +79,8 @@ impl From<Config> for Account {
             tasklist_default: config.tasklist.default,
             task_composer: config.task.composer,
             capture_tasklist: config.capture.tasklist,
-            time_strategy: config.time.strategy,
             time_collection: config.time.collection,
             time_account: config.time.account,
-            time_directory: config.time.directory,
         }
     }
 }
@@ -125,10 +91,8 @@ impl From<AccountConfig> for Account {
             tasklist_default: config.tasklist.default,
             task_composer: config.task.composer,
             capture_tasklist: config.capture.tasklist,
-            time_strategy: config.time.strategy,
             time_collection: config.time.collection,
             time_account: config.time.account,
-            time_directory: config.time.directory,
         }
     }
 }

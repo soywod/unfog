@@ -218,10 +218,12 @@ fn a_move_moves_the_task_on_its_server() {
     );
 }
 
-/// The time strategies writing to a calendar: a running entry waits on
-/// the device, a stop writes it finished there, and a meeting sharing
-/// the calendar is never touched.
-fn a_strategy_round_trips(strategy: &str, component: &str) {
+/// Time kept in a calendar of the server: a start adds an event without
+/// an end, a stop the finished entry beside it, the next start removes
+/// the closed start, and a meeting sharing the calendar is never touched.
+#[test]
+#[ignore = "requires a CalDAV server (tests/radicale.sh or tests/live.sh) and --ignored"]
+fn time_entries_round_trip() {
     let _serial = common::serial();
     let server = Server::from_env();
     if server.borrowed.is_some() {
@@ -231,88 +233,67 @@ fn a_strategy_round_trips(strategy: &str, component: &str) {
         return;
     }
     let tasks = server.scratch(&["VTODO"]);
-    let time = server.scratch(&[component]);
+    let time = server.scratch(&["VEVENT"]);
     let dir = tempfile::tempdir().unwrap();
     let unfog = Unfog::new(
         dir.path(),
         &server,
-        &format!(
-            "time.strategy = \"{strategy}\"\ntime.collection = \"{}\"\n",
-            time.id
-        ),
+        &format!("time.collection = \"{}\"\n", time.id),
     );
 
     tasks.put("foreign.ics", FOREIGN);
-    let meeting = match component {
-        "VEVENT" => Some(time.put("meeting.ics", MEETING)),
-        _ => None,
+    let meeting = time.put("meeting.ics", MEETING);
+    let related = |items: Vec<(String, String)>| -> Vec<String> {
+        items
+            .into_iter()
+            .map(|(_, body)| body)
+            .filter(|body| body.contains("RELATED-TO:foreign-1@other.example"))
+            .collect()
     };
 
     unfog.json(&["task", "start", "foreign-1"]);
     let status = unfog.json(&["task", "status"]);
     assert_eq!(status["running"].as_array().unwrap().len(), 1, "{status}");
-    assert_eq!(
-        time.items().len(),
-        usize::from(meeting.is_some()),
-        "a running entry left the device"
-    );
+    let begun = related(time.items());
+    assert_eq!(begun.len(), 1, "{begun:#?}");
+    assert!(!begun[0].contains("\r\nDTEND:"), "{}", begun[0]);
 
     thread::sleep(Duration::from_millis(1100));
     let stopped = unfog.json(&["task", "stop"]);
     assert_eq!(stopped["stopped"].as_array().unwrap().len(), 1, "{stopped}");
 
-    let entries: Vec<String> = time
-        .items()
-        .into_iter()
-        .map(|(_, body)| body)
-        .filter(|body| body.contains("RELATED-TO:foreign-1@other.example"))
+    let entries = related(time.items());
+    assert_eq!(entries.len(), 2, "{entries:#?}");
+    let finished: Vec<&String> = entries
+        .iter()
+        .filter(|body| body.contains("\r\nDTEND:"))
         .collect();
-
-    match component {
-        "VEVENT" => {
-            assert_eq!(entries.len(), 1, "{entries:#?}");
-            assert!(entries[0].contains("\r\nDTEND:"), "{}", entries[0]);
-            assert!(
-                entries[0].contains("TRANSP:TRANSPARENT\r\n"),
-                "{}",
-                entries[0]
-            );
-        }
-        _ => {
-            assert_eq!(entries.len(), 2, "{entries:#?}");
-            assert!(
-                entries
-                    .iter()
-                    .any(|body| body.contains("CATEGORIES:start\r\n"))
-            );
-            assert!(
-                entries
-                    .iter()
-                    .any(|body| body.contains("CATEGORIES:stop\r\n"))
-            );
-        }
-    }
-
-    if let Some(meeting) = meeting {
-        assert_eq!(time.get("meeting.ics").unwrap(), meeting);
-    }
+    assert_eq!(finished.len(), 1, "{entries:#?}");
+    assert!(
+        finished[0].contains("TRANSP:TRANSPARENT\r\n"),
+        "{}",
+        finished[0]
+    );
 
     let status = unfog.json(&["task", "status"]);
     assert!(status["running"].as_array().unwrap().is_empty(), "{status}");
     let worktime = unfog.json(&["worktime"]);
     assert!(worktime["seconds"].as_i64().unwrap() >= 1, "{worktime}");
-}
 
-#[test]
-#[ignore = "requires a CalDAV server (tests/radicale.sh or tests/live.sh) and --ignored"]
-fn the_event_strategy_round_trips() {
-    a_strategy_round_trips("event", "VEVENT");
-}
+    unfog.json(&["task", "start", "foreign-1"]);
+    let entries = related(time.items());
+    assert_eq!(entries.len(), 2, "{entries:#?}");
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|body| body.contains("\r\nDTEND:"))
+            .count(),
+        1,
+        "the closed start was not swept: {entries:#?}"
+    );
+    unfog.json(&["task", "stop"]);
 
-#[test]
-#[ignore = "requires a CalDAV server (tests/radicale.sh or tests/live.sh) and --ignored"]
-fn the_journal_strategy_round_trips() {
-    a_strategy_round_trips("journal", "VJOURNAL");
+    assert_eq!(time.get("meeting.ics").unwrap(), meeting);
 }
 
 /// Removes the scratch collections of every run, run last by

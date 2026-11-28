@@ -27,11 +27,7 @@ Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log bu
 - Added `gtd capture` from a piped mail, its subject the summary and its Message-ID an `ATTACH:mid:` link.
 - Added `gtd clarify --parent`, `--priority`, `--contact`, `--to` and `--to-account`.
 - Added `gtd review`'s long waits and, on pimdir, the waiting tasks whose mail got a reply and the writes the sync parked.
-- Added time entries as VEVENTs or VJOURNAL pairs tied to their task, kept where `time.strategy` says (`local`, `event` or `journal`), in another account's calendar with `time.account`.
-- Added `migrate`, moving every finished time entry to another strategy.
-
-  Into a pimdir calendar an event of the same store moves as one add replacing it, and `task stop` stops into one the same way, so a write the sync parks loses nothing; any other entry bound there is refused before anything is written.
-
+- Added time entries in the calendar `time.collection` names, in another account's with `time.account`: a start is a VEVENT without an end, a stop the finished one beside it, so what runs is read from them and nothing is edited.
 - Added `import` of a 1.x store: its projects become categories, its starts and stops time entries.
 - Added the backend families: `caldav discover` and `caldav calendar`, `vdir collection`, `pimdir status`.
 - Added the parked writes to `pimdir status`, counted per calendar and listed with why.

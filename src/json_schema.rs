@@ -45,7 +45,6 @@ pub fn registry() -> JsonSchemaRegistry {
     insert!("unfog-task-stop", crate::time::track::StopOutput);
     insert!("unfog-task-status", crate::time::track::StatusOutput);
     insert!("unfog-worktime", crate::time::worktime::WorktimeOutput);
-    insert!("unfog-migrate", crate::time::migrate::TimeMigrateOutput);
     insert!("unfog-account-list", AccountListOutput);
     insert!("unfog-account-check", AccountCheckOutput<ErrorCode>);
     insert!(

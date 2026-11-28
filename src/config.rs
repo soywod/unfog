@@ -12,11 +12,11 @@
 //! on [`Config`] and [`AccountConfig`], so a front end reading the same
 //! file can add its own sections without breaking this one.
 
-use std::{collections::HashMap, fmt, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf};
 
-use clap::ValueEnum;
 #[cfg(feature = "caldav")]
 use pimalaya_config::secret::Secret;
+#[cfg(feature = "caldav")]
 use pimalaya_config::toml::opt_shell_expanded_path;
 #[cfg(any(feature = "vdir", feature = "pimdir"))]
 use pimalaya_config::toml::shell_expanded_path;
@@ -25,8 +25,8 @@ use pimalaya_config::toml::shell_expanded_string;
 use pimalaya_config::{command::CommandConfig, toml::TomlConfig};
 #[cfg(feature = "caldav")]
 use pimalaya_stream::tls::{Rustls, RustlsCrypto, Tls, TlsProvider, TlsServer};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+
+use serde::Deserialize;
 #[cfg(feature = "caldav")]
 use url::Url;
 
@@ -137,48 +137,14 @@ pub struct CaptureConfig {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct TimeConfig {
-    /// Where `task start` writes a time entry, `local` by default.
-    pub strategy: Option<TimeStrategy>,
-    /// The calendar the `event` and `journal` strategies write finished
-    /// entries to, and `worktime` reads: a collection of the account
-    /// `time.account` names, else of this one. Best a calendar of its own,
-    /// holding nothing but time entries.
+    /// The calendar time entries are kept in, and `worktime` reads: a
+    /// collection of the account `time.account` names, else of this one,
+    /// taking VEVENT. Best a calendar of its own, holding nothing but time
+    /// entries. Unset, `task start` and `import` refuse to track time.
     pub collection: Option<String>,
     /// The account holding `time.collection`, when not this one: tasks on
     /// one server, time entries in another's calendar.
     pub account: Option<String>,
-    /// The directory the `local` strategy writes to outside the pimdir
-    /// backend, `$XDG_DATA_HOME/unfog/time` by default. Shell-expanded
-    /// at load.
-    #[serde(default, deserialize_with = "opt_shell_expanded_path")]
-    pub directory: Option<PathBuf>,
-}
-
-/// Where a time entry goes (pimdir conventions/gtd.md §2).
-#[derive(
-    Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize, JsonSchema, ValueEnum,
-)]
-#[serde(rename_all = "kebab-case")]
-pub enum TimeStrategy {
-    /// A VEVENT, `DTEND` set on stop, in `time.collection`.
-    Event,
-    /// A pair of VJOURNALs, `CATEGORIES:start` then `stop`, in
-    /// `time.collection`.
-    Journal,
-    /// The event shape kept on the device: the local time collection of
-    /// a pimdir store, else a vdir directory. Never synced.
-    #[default]
-    Local,
-}
-
-impl fmt::Display for TimeStrategy {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Event => write!(f, "event"),
-            Self::Journal => write!(f, "journal"),
-            Self::Local => write!(f, "local"),
-        }
-    }
 }
 
 /// vdir backend configuration.
@@ -407,6 +373,17 @@ mod tests {
         let document = "discover = \"example.org\"\nauth = \"none\"";
         let err = toml::from_str::<CaldavConfig>(document).unwrap_err();
         assert!(err.to_string().contains("discover"), "{err}");
+    }
+
+    /// The time strategies left with the place they wrote to: their keys
+    /// fail the load as any unknown one does.
+    #[test]
+    fn a_time_strategy_or_directory_is_unknown() {
+        for document in ["strategy = \"local\"", "directory = \"~/time\""] {
+            let err = toml::from_str::<TimeConfig>(document).unwrap_err();
+            let key = document.split(' ').next().unwrap();
+            assert!(err.to_string().contains(key), "{err}");
+        }
     }
 
     #[test]

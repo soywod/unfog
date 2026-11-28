@@ -543,7 +543,9 @@ impl PimdirBackend {
     /// The store's calendar collections.
     ///
     /// Narrowed to the configured account when the store groups several
-    /// (pimdir STORAGE §9.2).
+    /// (pimdir STORAGE §9.2), and without the local time collection another
+    /// consumer of pimdir conventions/gtd.md §2 may keep, which holds time
+    /// entries, never tasks.
     fn calendar_collections(&self) -> Result<Vec<PimdirCollection>> {
         let collections = match self.client.account.as_deref() {
             Some(account) => self
@@ -554,8 +556,6 @@ impl PimdirBackend {
         }
         .map_err(error::pimdir)?;
 
-        // NOTE: the local time collection holds time entries, never tasks,
-        // and is the time strategy's to read (pimdir STORAGE §14.3).
         Ok(collections
             .into_iter()
             .filter(|collection| collection.kind.is_empty() || collection.kind == CALENDAR_KIND)

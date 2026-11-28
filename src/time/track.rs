@@ -7,22 +7,25 @@ use core::fmt;
 use anyhow::{Result, bail};
 use clap::Parser;
 use jiff::Timestamp;
-use pimalaya_cli::printer::Printer;
+use pimalaya_cli::{printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::{
     scope::Scope,
-    shared::uuid::uuid_v4,
-    time::{Found, TimeEntryRow, collect, duration, entry::event, place::TimePlace, stop},
+    time::{
+        TimeEntryRow, collect, duration,
+        entry::{TimeEntry, event, start_uid},
+        place::TimePlace,
+        stop, sweep,
+    },
 };
 
 /// Start working on a task.
 ///
-/// Writes a running time entry for it where the account's
-/// `time.strategy` says: `local` (the default) keeps it on the device,
-/// `event` and `journal` in the tasklist `time.collection` names. An
-/// entry running for another task, in any account, is stopped first.
+/// Adds a start, an event without an end, to the calendar the task's
+/// account names in `time.collection`. A task running in any account is
+/// stopped first. Starts a stop closed are removed on the way.
 ///
 /// JSON output: `{"started", "stopped": [...]}`, each a time entry.
 #[derive(Debug, Parser)]
@@ -45,53 +48,45 @@ impl StartCommand {
         now: Timestamp,
     ) -> Result<()> {
         let task = scope.find(&self.task)?;
+        let place = TimePlace::required(&mut scope, task.account)?;
         let collected = collect(&mut scope)?;
-        let mut running = collected.clone().running();
+        let running = collected.running();
 
         if let Some(found) = running
             .iter()
             .find(|found| found.entry.task == task.task.uid)
         {
+            let row = TimeEntryRow::new(&scope, &found.place, &found.entry, now);
             bail!(
                 "Task `{}` runs since {}; stop it first",
                 task.task.uid,
-                TimeEntryRow::new(&scope, found, now).local_start()
+                row.local_start()
             );
         }
 
         let mut stopped = Vec::with_capacity(running.len());
-        for found in &mut running {
-            stop(&mut scope, &collected, found, now)?;
-            stopped.push(TimeEntryRow::new(&scope, found, now));
+        for found in &running {
+            let finished = stop(&mut scope, found, now)?;
+            stopped.push(TimeEntryRow::new(&scope, &found.place, &finished, now));
         }
 
-        // NOTE: the target is resolved first, so a strategy missing its
-        // calendar refuses the start rather than the stop.
-        let strategy = scope.client(task.account).account.time_strategy();
-        TimePlace::target(&mut scope, task.account, strategy)?;
+        let uid = start_uid(&task.task.uid, now);
+        let summary = &task.task.summary;
+        let contents = event(&uid, &task.task.uid, summary, now, None, now);
+        place.create(scope.client(place.account), contents)?;
+        sweep(&mut scope, &collected);
 
-        let client = scope.client(task.account);
-        let place = TimePlace::local(client)?;
-        let contents = event(
-            &uuid_v4()?,
-            &task.task.uid,
-            &task.task.summary,
-            now,
-            None,
-            now,
-        );
-        place.create(client, contents)?;
+        let started = TimeEntry {
+            uid,
+            task: task.task.uid.clone(),
+            summary: summary.clone(),
+            start: now,
+            end: None,
+            item: Default::default(),
+        };
 
         printer.out(StartOutput {
-            started: TimeEntryRow {
-                task: task.task.uid.clone(),
-                summary: task.task.summary.clone(),
-                start: now.to_string(),
-                end: None,
-                seconds: 0,
-                account: scope.name(task.account).to_owned(),
-                place: place.describe(),
-            },
+            started: TimeEntryRow::new(&scope, &place, &started, now),
             stopped,
         })
     }
@@ -110,29 +105,25 @@ pub struct StartOutput {
 impl fmt::Display for StartOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for entry in &self.stopped {
-            writeln!(
-                f,
-                "Stopped `{}` after {}",
-                entry.summary,
-                duration(entry.seconds)
-            )?;
+            let summary = text(&entry.summary);
+            writeln!(f, "Stopped `{summary}` after {}", duration(entry.seconds))?;
         }
 
         writeln!(
             f,
             "Started `{}` at {}, kept in {}",
-            self.started.summary,
+            text(&self.started.summary),
             self.started.local_start(),
-            self.started.place
+            text(&self.started.place)
         )
     }
 }
 
 /// Stop working.
 ///
-/// Stops the running entry: an event gets its `DTEND`, a journal its
-/// `stop`, in the place holding the start. Given a task, stops that
-/// task's alone, and fails when it does not run.
+/// Adds the finished entry beside the start of what runs, editing nothing.
+/// Given a task, stops that task's alone, and fails when it does not
+/// run.
 ///
 /// JSON output: `{"stopped": [...]}`, each a time entry.
 #[derive(Debug, Parser)]
@@ -161,8 +152,7 @@ impl StopCommand {
         };
 
         let collected = collect(&mut scope)?;
-        let mut running: Vec<Found> = collected
-            .clone()
+        let running: Vec<_> = collected
             .running()
             .into_iter()
             .filter(|found| task.as_ref().is_none_or(|uid| found.entry.task == *uid))
@@ -175,11 +165,12 @@ impl StopCommand {
         }
 
         let mut stopped = Vec::with_capacity(running.len());
-        for found in &mut running {
-            stop(&mut scope, &collected, found, now)?;
-            stopped.push(TimeEntryRow::new(&scope, found, now));
+        for found in &running {
+            let finished = stop(&mut scope, found, now)?;
+            stopped.push(TimeEntryRow::new(&scope, &found.place, &finished, now));
         }
 
+        sweep(&mut scope, &collected);
         printer.out(StopOutput { stopped })
     }
 }
@@ -199,12 +190,8 @@ impl fmt::Display for StopOutput {
         }
 
         for entry in &self.stopped {
-            writeln!(
-                f,
-                "Stopped `{}` after {}",
-                entry.summary,
-                duration(entry.seconds)
-            )?;
+            let summary = text(&entry.summary);
+            writeln!(f, "Stopped `{summary}` after {}", duration(entry.seconds))?;
         }
 
         Ok(())
@@ -212,6 +199,9 @@ impl fmt::Display for StopOutput {
 }
 
 /// Show what runs, and since when.
+///
+/// A start no finished entry closes runs, wherever it was written: a
+/// start another machine wrote and a sync brought included.
 ///
 /// JSON output: `{"running": [...]}`, each a time entry.
 #[derive(Debug, Parser)]
@@ -223,7 +213,7 @@ impl StatusCommand {
         let running = collect(&mut scope)?
             .running()
             .iter()
-            .map(|found| TimeEntryRow::new(&scope, found, now))
+            .map(|found| TimeEntryRow::new(&scope, &found.place, &found.entry, now))
             .collect();
 
         printer.out(StatusOutput { running })
@@ -234,7 +224,8 @@ impl StatusCommand {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct StatusOutput {
-    /// The running entries, one at most unless written elsewhere.
+    /// The running entries, one at most unless two machines started one
+    /// each before a sync.
     pub running: Vec<TimeEntryRow>,
 }
 
@@ -248,7 +239,7 @@ impl fmt::Display for StatusOutput {
             writeln!(
                 f,
                 "`{}` runs since {} ({})",
-                entry.summary,
+                text(&entry.summary),
                 entry.local_start(),
                 duration(entry.seconds)
             )?;

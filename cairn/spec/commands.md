@@ -10,7 +10,7 @@ unfog 2.x is a VTODO task manager shaped as calendula is: one component kind, a 
 
 ### Requirement: One component kind, VTODO
 
-unfog SHALL read and write VTODO components (RFC 5545 3.6.2) for tasks. A task listing SHALL keep the VTODOs of a collection and drop every other component kind. unfog SHALL write a VEVENT or a VJOURNAL only as a time entry (spec/time.md), never otherwise.
+unfog SHALL read and write VTODO components (RFC 5545 3.6.2) for tasks. A task listing SHALL keep the VTODOs of a collection and drop every other component kind. unfog SHALL write a VEVENT only as a time entry (spec/time.md), never otherwise, and SHALL never write a VJOURNAL.
 
 #### Scenario: A mixed collection
 - GIVEN a collection holding one VTODO and one VEVENT
@@ -19,7 +19,7 @@ unfog SHALL read and write VTODO components (RFC 5545 3.6.2) for tasks. A task l
 
 ### Requirement: The command tree
 
-The command tree SHALL be split into the `gtd` family (spec/gtd.md), the shared API (`tasklist`, `task` with its `start`, `stop` and `status`, `worktime`, `migrate`, `import`, spec/time.md for the time verbs), the backend families (`caldav`, `vdir`, `pimdir`, each behind its own cargo feature), and the meta commands (`account`, `completion`, `manual`, `json-schema`), in that order. Commands SHALL be singular, each plural a hidden alias. The shared API SHALL expose only operations every compiled backend serves identically; a concept one backend lacks SHALL live in that backend's family. A bare `unfog` SHALL print the help.
+The command tree SHALL be split into the `gtd` family (spec/gtd.md), the shared API (`tasklist`, `task` with its `start`, `stop` and `status`, `worktime`, `import`, spec/time.md for the time verbs), the backend families (`caldav`, `vdir`, `pimdir`, each behind its own cargo feature), and the meta commands (`account`, `completion`, `manual`, `json-schema`), in that order. Commands SHALL be singular, each plural a hidden alias. The shared API SHALL expose only operations every compiled backend serves identically; a concept one backend lacks SHALL live in that backend's family. A bare `unfog` SHALL print the help.
 
 1.x's `context` SHALL have no command of its own: `gtd next --category` replaces it.
 
@@ -113,7 +113,7 @@ Every command SHALL write its data and its errors to stdout, logs and prompts to
 
 ### Requirement: pimdir failures are coded
 
-A failure io-pimdir reports SHALL carry under `--json` the code io-pimdir gives it (`PimdirError::code()`: `store-version`, `store-not-current`, `store-uncreated`, `store-foreign`, `store-exposed`, `store-busy`, `item-duplicate`, `unsupported` and the others it documents), its message the store's own, but for a store of another format version, worded by io-pimdir's `PimdirFormatRefusal` naming unfog. unfog SHALL read storage-v1 (pimdir storage-v1.0.0, through io-pimdir 1.x) and never migrate a store: one an io-pimdir 0.x release wrote SHALL be refused `store-version`, its message saying to sync it with the engine that wrote it, move it aside and sync a new store; the owner write of the local time collection refuses a store its sync engine has not brought to the current schema with `store-not-current`. No message SHALL advise deleting a store. A failure to open a store that exists SHALL say that deleting it loses the writes queued for its next sync and the time entries kept on the device, unless its database is another program's (`store-foreign`), which holds neither. A create whose `UID` a pimdir calendar holds, as a live item or a pending create, SHALL be refused with `item-duplicate` before it is staged, and `import` SHALL count such a task as already there.
+A failure io-pimdir reports SHALL carry under `--json` the code io-pimdir gives it (`PimdirError::code()`: `store-version`, `store-not-current`, `store-uncreated`, `store-foreign`, `store-exposed`, `store-busy`, `item-duplicate`, `unsupported` and the others it documents), its message the store's own, but for a store of another format version, worded by io-pimdir's `PimdirFormatRefusal` naming unfog. unfog SHALL read storage-v1 (pimdir storage-v1.0.0, through io-pimdir 1.x) and never migrate a store: one an io-pimdir 0.x release wrote SHALL be refused `store-version`, its message saying to sync it with the engine that wrote it, move it aside and sync a new store. unfog SHALL open a store as a reader and a producer, and never as its owner. No message SHALL advise deleting a store. A failure to open a store that exists SHALL say that deleting it loses the writes queued for its next sync, unless its database is another program's (`store-foreign`), which holds none. A create whose `UID` a pimdir calendar holds, as a live item or a pending create, SHALL be refused with `item-duplicate` before it is staged, and `import` SHALL count such a task as already there.
 
 #### Scenario: A create of a held UID
 - GIVEN a pimdir calendar holding a task, its body downloaded or not

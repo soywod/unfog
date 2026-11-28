@@ -9,7 +9,6 @@ use crate::{
     testing::Kept,
     time::{
         collect,
-        migrate::TimeMigrateCommand,
         track::{StartCommand, StopCommand},
         worktime::WorktimeCommand,
     },
@@ -45,7 +44,7 @@ fn worktime(config: &Config, args: &[&str]) -> serde_json::Value {
     serde_json::to_value(report).unwrap()
 }
 
-/// The tasks whose entries run, by `UID`.
+/// The tasks running, by `UID`.
 fn running(config: &Config) -> Vec<String> {
     let mut scope = crate::testing::scope(config);
     let mut uids: Vec<String> = collect(&mut scope)
@@ -62,27 +61,31 @@ fn running(config: &Config) -> Vec<String> {
 mod vdir {
     use std::{fs, path::Path};
 
+    use pimalaya_cli::error::code_of;
+
+    use crate::time::track::StatusCommand;
+
     use super::*;
     use crate::{
         backend::Backend,
-        config::TimeStrategy,
+        error::ErrorCode,
         scope::Scope,
         testing::{config, gtd_fixture, timed, vdir_account, vdir_items},
     };
 
-    /// An account over the GTD fixture, its time kept by `strategy`, its
-    /// `time.collection` the tasklist `time`, its local directory beside.
-    fn account(dir: &Path, strategy: TimeStrategy) -> crate::config::AccountConfig {
+    /// An account over the GTD fixture, its time kept in the tasklist
+    /// `time` of its home.
+    fn account(dir: &Path) -> crate::config::AccountConfig {
         let home = dir.join("home");
         let account = vdir_account(&home, &["tasks", "time"]);
         if fs::read_dir(home.join("tasks")).unwrap().next().is_none() {
             vdir_items(&home, "tasks", &gtd_fixture());
         }
-        timed(account, strategy, Some("time"), &dir.join("local"))
+        timed(account, "time")
     }
 
-    fn fixture(dir: &Path, strategy: TimeStrategy) -> Config {
-        config(vec![("personal", account(dir, strategy))])
+    fn fixture(dir: &Path) -> Config {
+        config(vec![("personal", account(dir))])
     }
 
     /// The bodies a directory holds.
@@ -95,81 +98,117 @@ mod vdir {
         }
     }
 
+    /// A start adds an event without an end, the stop the finished entry
+    /// beside it, and nothing is edited: the start's bytes stay as they
+    /// were written until the next start or stop removes it, closed.
     #[test]
-    fn each_strategy_round_trips() {
-        for strategy in [
-            TimeStrategy::Local,
-            TimeStrategy::Event,
-            TimeStrategy::Journal,
-        ] {
-            let dir = tempfile::tempdir().unwrap();
-            let config = fixture(dir.path(), strategy);
+    fn a_start_and_a_stop_append_two_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = fixture(dir.path());
+        let time = dir.path().join("home/time");
 
-            let started = start(&config, "next-1", "09:00");
-            assert_eq!(started["started"]["task"], "next-1", "{strategy}");
-            assert_eq!(running(&config), ["next-1"], "{strategy}");
+        let started = start(&config, "next-1", "09:00");
+        assert_eq!(started["started"]["task"], "next-1");
+        assert_eq!(running(&config), ["next-1"]);
+        let begun = bodies(&time);
+        assert_eq!(begun.len(), 1);
+        assert!(!begun[0].contains("DTEND"), "{}", begun[0]);
+        assert!(
+            begun[0].contains("UID:next-1-1793178000-start\r\n"),
+            "{}",
+            begun[0]
+        );
 
-            let stopped = stop(&config, "10:30");
-            assert_eq!(stopped["stopped"][0]["seconds"], 5400, "{strategy}");
-            assert!(running(&config).is_empty(), "{strategy}");
+        let stopped = stop(&config, "10:30");
+        assert_eq!(stopped["stopped"][0]["seconds"], 5400);
+        assert!(running(&config).is_empty());
 
-            let report = worktime(&config, &[]);
-            assert_eq!(report["seconds"], 5400, "{strategy}");
-            assert_eq!(report["tasks"][0]["uid"], "next-1", "{strategy}");
-            assert_eq!(report["categories"][0]["category"], "home", "{strategy}");
+        let kept = bodies(&time);
+        assert_eq!(kept.len(), 2, "{kept:?}");
+        assert!(kept.contains(&begun[0]), "{kept:?}");
+        let finished = kept.iter().find(|body| body.contains("DTEND")).unwrap();
+        assert!(finished.contains("UID:next-1-1793178000\r\n"), "{finished}");
+        assert!(
+            finished.contains("DTSTART:20261028T090000Z\r\n"),
+            "{finished}"
+        );
+        assert!(
+            finished.contains("DTEND:20261028T103000Z\r\n"),
+            "{finished}"
+        );
+        assert!(finished.contains("TRANSP:TRANSPARENT\r\n"), "{finished}");
+        assert!(finished.contains("RELATED-TO:next-1\r\n"), "{finished}");
 
-            let local = bodies(&dir.path().join("local"));
-            let synced = bodies(&dir.path().join("home/time"));
+        let report = worktime(&config, &[]);
+        assert_eq!(report["seconds"], 5400);
+        assert_eq!(report["tasks"][0]["uid"], "next-1");
+        assert_eq!(report["categories"][0]["category"], "home");
 
-            match strategy {
-                TimeStrategy::Local => {
-                    assert_eq!(local.len(), 1);
-                    assert!(synced.is_empty());
-                    assert!(local[0].contains("BEGIN:VEVENT\r\n"), "{}", local[0]);
-                    assert!(
-                        local[0].contains("DTEND:20261028T103000Z\r\n"),
-                        "{}",
-                        local[0]
-                    );
-                    assert!(local[0].contains("TRANSP:TRANSPARENT\r\n"), "{}", local[0]);
-                    assert!(local[0].contains("RELATED-TO:next-1\r\n"), "{}", local[0]);
-                }
-                TimeStrategy::Event => {
-                    assert!(local.is_empty());
-                    assert_eq!(synced.len(), 1);
-                    assert!(synced[0].contains("DTEND:20261028T103000Z\r\n"));
-                }
-                TimeStrategy::Journal => {
-                    assert!(local.is_empty());
-                    assert_eq!(synced.len(), 2);
-                    assert!(
-                        synced
-                            .iter()
-                            .all(|body| body.contains("BEGIN:VJOURNAL\r\n"))
-                    );
-                    assert!(
-                        synced
-                            .iter()
-                            .any(|body| body.contains("CATEGORIES:start\r\n"))
-                    );
-                    assert!(
-                        synced
-                            .iter()
-                            .any(|body| body.contains("CATEGORIES:stop\r\n"))
-                    );
-                }
-            }
-        }
+        start(&config, "next-2", "11:00");
+        let swept = bodies(&time);
+        assert_eq!(swept.len(), 2, "{swept:?}");
+        assert!(!swept.contains(&begun[0]), "{swept:?}");
+        assert!(swept.contains(finished), "{swept:?}");
+        assert_eq!(running(&config), ["next-2"]);
     }
 
-    /// One entry runs per person: a start in one account stops what runs
-    /// in another, whatever their strategies.
+    /// A stop that ran to its end and died before answering left the
+    /// finished entry: the start it closes no longer runs, so the stop
+    /// run again writes nothing twice.
+    #[test]
+    fn a_stop_run_again_writes_nothing_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = fixture(dir.path());
+
+        start(&config, "next-1", "09:00");
+        stop(&config, "10:00");
+        let again = stop(&config, "10:05");
+
+        assert!(again["stopped"].as_array().unwrap().is_empty(), "{again}");
+        let finished: Vec<String> = bodies(&dir.path().join("home/time"))
+            .into_iter()
+            .filter(|body| body.contains("DTEND"))
+            .collect();
+        assert_eq!(finished.len(), 1, "{finished:?}");
+        assert_eq!(worktime(&config, &[])["seconds"], 3600);
+    }
+
+    /// A start another machine wrote, which a sync brought, runs here:
+    /// `task status` lists it and a stop closes it.
+    #[test]
+    fn a_start_from_another_machine_runs_here() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = fixture(dir.path());
+        let start = at("08:00");
+        let begun = crate::time::entry::event(
+            &crate::time::entry::start_uid("next-1", start),
+            "next-1",
+            "Paint the hallway",
+            start,
+            None,
+            start,
+        );
+        fs::write(dir.path().join("home/time/elsewhere.ics"), begun).unwrap();
+
+        let mut printer = Kept::default();
+        StatusCommand
+            .execute(&mut printer, crate::testing::scope(&config))
+            .unwrap();
+        assert_eq!(printer.last()["running"][0]["task"], "next-1");
+
+        let stopped = stop(&config, "09:00");
+        assert_eq!(stopped["stopped"][0]["seconds"], 3600);
+        assert!(running(&config).is_empty());
+    }
+
+    /// One task runs per person: a start in one account stops what runs
+    /// in another.
     #[test]
     fn a_start_stops_the_running_entry() {
         let dir = tempfile::tempdir().unwrap();
         let other = tempfile::tempdir().unwrap();
         let config = config(vec![
-            ("personal", account(dir.path(), TimeStrategy::Local)),
+            ("personal", account(dir.path())),
             ("work", {
                 let home = other.path().join("home");
                 let account = vdir_account(&home, &["tasks", "time"]);
@@ -178,12 +217,7 @@ mod vdir {
                     "tasks",
                     &[crate::testing::task("work-1", "SUMMARY:Review the PR\r\n")],
                 );
-                timed(
-                    account,
-                    TimeStrategy::Journal,
-                    Some("time"),
-                    &other.path().join("local"),
-                )
+                timed(account, "time")
             }),
         ]);
 
@@ -193,6 +227,7 @@ mod vdir {
         assert_eq!(started["stopped"][0]["task"], "next-1");
         assert_eq!(started["stopped"][0]["seconds"], 3600);
         assert_eq!(running(&config), ["work-1"]);
+        assert_eq!(bodies(&other.path().join("home/time")).len(), 1);
 
         let mut printer = Kept::default();
         let again = StartCommand::try_parse_from(["start", "work-1"])
@@ -212,11 +247,11 @@ mod vdir {
         RELATED-TO:agenda-doc-42\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
 
     /// An event that is not one of unfog's entries is never read as one,
-    /// nor rewritten by a start or a stop.
+    /// nor rewritten nor removed by a start or a stop.
     #[test]
     fn a_meeting_in_the_time_collection_is_left_alone() {
         let dir = tempfile::tempdir().unwrap();
-        let config = fixture(dir.path(), TimeStrategy::Event);
+        let config = fixture(dir.path());
         let path = dir.path().join("home/time/meeting.ics");
         fs::write(&path, MEETING).unwrap();
         let foreign = MEETING
@@ -230,17 +265,41 @@ mod vdir {
         let started = start(&config, "next-1", "09:00");
         assert!(started["stopped"].as_array().unwrap().is_empty());
         stop(&config, "10:00");
+        start(&config, "next-2", "11:00");
+        stop(&config, "11:30");
 
         assert_eq!(fs::read_to_string(&path).unwrap(), MEETING);
         assert_eq!(fs::read_to_string(&foreign_path).unwrap(), foreign);
-        assert_eq!(worktime(&config, &[])["seconds"], 3600);
+        assert_eq!(worktime(&config, &[])["seconds"], 5400);
+    }
+
+    /// A VJOURNAL is no time entry, the shape 1.x logged and a `journal`
+    /// strategy once wrote: it runs nothing, counts nothing and keeps its
+    /// bytes.
+    #[test]
+    fn a_journal_counts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = fixture(dir.path());
+        let journal = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//other//client//EN\r\n\
+            BEGIN:VJOURNAL\r\nUID:mark-1\r\nDTSTAMP:20261028T090000Z\r\n\
+            DTSTART:20261028T090000Z\r\nCATEGORIES:start\r\nRELATED-TO:next-1\r\n\
+            END:VJOURNAL\r\nEND:VCALENDAR\r\n";
+        let path = dir.path().join("home/time/mark.ics");
+        fs::write(&path, journal).unwrap();
+
+        assert!(running(&config).is_empty());
+        assert_eq!(worktime(&config, &[])["seconds"], 0);
+        start(&config, "next-1", "10:00");
+        stop(&config, "10:30");
+        start(&config, "next-2", "11:00");
+        assert_eq!(fs::read_to_string(&path).unwrap(), journal);
     }
 
     /// A `DURATION` ends an entry as a `DTEND` does.
     #[test]
     fn an_entry_ended_by_a_duration_is_finished() {
         let dir = tempfile::tempdir().unwrap();
-        let config = fixture(dir.path(), TimeStrategy::Event);
+        let config = fixture(dir.path());
         let entry = MEETING
             .replace("RELATED-TO:agenda-doc-42", "RELATED-TO:next-1")
             .replace(
@@ -253,133 +312,10 @@ mod vdir {
         assert_eq!(worktime(&config, &[])["seconds"], 3600);
     }
 
-    /// The entries written under three strategies, one after another.
-    fn three_strategies(dir: &Path) -> Config {
-        let local = fixture(dir, TimeStrategy::Local);
-        start(&local, "next-1", "09:00");
-        stop(&local, "10:00");
-
-        let event = fixture(dir, TimeStrategy::Event);
-        start(&event, "next-2", "11:00");
-        stop(&event, "11:30");
-
-        let journal = fixture(dir, TimeStrategy::Journal);
-        start(&journal, "next-1", "14:00");
-        stop(&journal, "14:15");
-
-        journal
-    }
-
-    #[test]
-    fn worktime_sums_across_strategies() {
-        let dir = tempfile::tempdir().unwrap();
-        let config = three_strategies(dir.path());
-
-        let report = worktime(&config, &[]);
-        assert_eq!(report["seconds"], 3600 + 1800 + 900);
-        assert_eq!(report["tasks"][0]["uid"], "next-1");
-        assert_eq!(report["tasks"][0]["seconds"], 4500);
-        assert_eq!(report["tasks"][1]["seconds"], 1800);
-
-        let categories: Vec<(String, i64)> = report["categories"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|row| {
-                (
-                    row["category"].as_str().unwrap().to_owned(),
-                    row["seconds"].as_i64().unwrap(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            categories,
-            [
-                ("home".to_owned(), 4500),
-                ("q3".to_owned(), 1800),
-                ("work".to_owned(), 1800)
-            ]
-        );
-
-        assert_eq!(worktime(&config, &["-C", "Work"])["seconds"], 1800);
-        assert_eq!(
-            worktime(
-                &config,
-                &[
-                    "--since",
-                    "2026-10-28T09:30:00Z",
-                    "--until",
-                    "2026-10-28T14:05:00Z"
-                ]
-            )["seconds"],
-            1800 + 1800 + 300
-        );
-    }
-
-    #[test]
-    fn a_migration_moves_every_entry_and_keeps_the_worktime() {
-        let dir = tempfile::tempdir().unwrap();
-        let config = three_strategies(dir.path());
-        let before = worktime(&config, &[]);
-
-        let mut printer = Kept::default();
-        TimeMigrateCommand::try_parse_from(["migrate", "--to", "event"])
-            .unwrap()
-            .execute_at(&mut printer, crate::testing::scope(&config), at("22:00"))
-            .unwrap();
-        assert_eq!(printer.last()["moved"], 2);
-        assert_eq!(printer.last()["kept"], 1);
-
-        assert!(bodies(&dir.path().join("local")).is_empty());
-        let synced = bodies(&dir.path().join("home/time"));
-        assert_eq!(synced.len(), 3);
-        assert!(synced.iter().all(|body| body.contains("BEGIN:VEVENT\r\n")));
-
-        let after = worktime(&config, &[]);
-        assert_eq!(after["seconds"], before["seconds"]);
-        assert_eq!(after["tasks"], before["tasks"]);
-    }
-
-    /// A migration cut short after its copy, before its removal, resumes
-    /// without a second copy.
-    #[test]
-    fn a_migration_cut_short_resumes() {
-        let dir = tempfile::tempdir().unwrap();
-        let config = three_strategies(dir.path());
-        let before = worktime(&config, &[]);
-
-        let local = dir.path().join("local");
-        let copied = fs::read_dir(&local).unwrap().next().unwrap().unwrap();
-        fs::copy(copied.path(), dir.path().join("home/time/copied.ics")).unwrap();
-        assert_eq!(worktime(&config, &[])["seconds"], before["seconds"]);
-
-        let mut printer = Kept::default();
-        TimeMigrateCommand::try_parse_from(["migrate", "--to", "event"])
-            .unwrap()
-            .execute_at(&mut printer, crate::testing::scope(&config), at("22:00"))
-            .unwrap();
-
-        assert!(bodies(&local).is_empty());
-        let synced = bodies(&dir.path().join("home/time"));
-        assert_eq!(synced.len(), 3, "{synced:#?}");
-        assert_eq!(worktime(&config, &[])["seconds"], before["seconds"]);
-
-        // NOTE: run again, a migration finds everything in place.
-        let mut printer = Kept::default();
-        TimeMigrateCommand::try_parse_from(["migrate", "--to", "event"])
-            .unwrap()
-            .execute_at(&mut printer, crate::testing::scope(&config), at("22:30"))
-            .unwrap();
-        assert_eq!(printer.last()["moved"], 0);
-        assert_eq!(printer.last()["kept"], 3);
-        assert_eq!(bodies(&dir.path().join("home/time")).len(), 3);
-    }
-
-    /// Two spellings of a category are one row of the report.
     #[test]
     fn worktime_folds_the_categories() {
         let dir = tempfile::tempdir().unwrap();
-        let config = fixture(dir.path(), TimeStrategy::Local);
+        let config = fixture(dir.path());
         fs::write(
             dir.path().join("home/tasks/cased.ics"),
             crate::testing::task("cased-1", "SUMMARY:Plan Q4\r\nCATEGORIES:Work,WORK\r\n"),
@@ -406,12 +342,22 @@ mod vdir {
         assert_eq!(work[0]["seconds"], 3600 + 1800, "{report}");
     }
 
+    /// A running start counts up to the report's instant.
+    #[test]
+    fn worktime_counts_a_running_start_up_to_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = fixture(dir.path());
+
+        start(&config, "next-1", "22:00");
+        assert_eq!(worktime(&config, &[])["seconds"], 3600);
+    }
+
     /// `time.account` keeps the entries in another account's calendar,
     /// reached even while `-a` narrows the scope to the task's account.
     #[test]
     fn time_entries_live_in_the_account_time_account_names() {
         let dir = tempfile::tempdir().unwrap();
-        let mut personal = account(dir.path(), TimeStrategy::Event);
+        let mut personal = account(dir.path());
         personal.time.account = Some("calendars".into());
         let calendars = vdir_account(&dir.path().join("other"), &["time"]);
         let config = config(vec![("personal", personal), ("calendars", calendars)]);
@@ -427,10 +373,12 @@ mod vdir {
             .unwrap();
 
         assert!(bodies(&dir.path().join("home/time")).is_empty());
-        assert!(bodies(&dir.path().join("local")).is_empty());
         let kept = bodies(&dir.path().join("other/time"));
-        assert_eq!(kept.len(), 1);
-        assert!(kept[0].contains("RELATED-TO:next-1\r\n"), "{}", kept[0]);
+        assert_eq!(kept.len(), 2);
+        assert!(
+            kept.iter()
+                .all(|body| body.contains("RELATED-TO:next-1\r\n"))
+        );
 
         let report = WorktimeCommand::try_parse_from(["worktime"])
             .unwrap()
@@ -440,10 +388,12 @@ mod vdir {
         assert_eq!(worktime(&config, &[])["seconds"], 2700);
     }
 
+    /// Time is kept in a calendar of a backend alone: an account naming
+    /// none refuses a start, coded, and nothing is written anywhere.
     #[test]
-    fn the_event_strategy_needs_a_collection() {
+    fn tracking_time_needs_a_time_collection() {
         let dir = tempfile::tempdir().unwrap();
-        let mut config = fixture(dir.path(), TimeStrategy::Event);
+        let mut config = fixture(dir.path());
         config.accounts.get_mut("personal").unwrap().time.collection = None;
 
         let err = StartCommand::try_parse_from(["start", "next-1"])
@@ -454,63 +404,23 @@ mod vdir {
                 at("09:00"),
             )
             .unwrap_err();
+        assert_eq!(
+            code_of(&err),
+            Some(ErrorCode::TimeCollectionMissing),
+            "{err:#}"
+        );
         assert!(err.to_string().contains("time.collection"), "{err}");
+        assert!(bodies(&dir.path().join("home/time")).is_empty());
+        assert!(running(&config).is_empty());
     }
 }
 
 #[cfg(feature = "pimdir")]
 mod pimdir {
     use io_pimdir::client::{TIME_COLLECTION, reader::PimdirReader};
-    use pimalaya_cli::error::code_of;
 
     use super::*;
-    use crate::{
-        config::TimeStrategy,
-        error::ErrorCode,
-        testing::{config, gtd_fixture, pimdir_account, timed},
-    };
-
-    /// The local strategy on pimdir keeps its entries in the store's local
-    /// time collection, written by the owner and never queued for a sync.
-    #[test]
-    fn the_local_strategy_writes_the_pimdir_time_collection() {
-        let dir = tempfile::tempdir().unwrap();
-        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
-        let config = config(vec![(
-            "personal",
-            timed(
-                account,
-                TimeStrategy::Local,
-                None,
-                &dir.path().join("unused"),
-            ),
-        )]);
-
-        start(&config, "next-1", "09:00");
-        assert_eq!(running(&config), ["next-1"]);
-        stop(&config, "10:30");
-
-        let reader = PimdirReader::open(dir.path()).unwrap();
-        let items = reader.list_summaries(TIME_COLLECTION, None, 10).unwrap();
-        assert_eq!(items.len(), 1);
-        assert!(reader.list_pending_actions().unwrap().is_empty());
-        assert!(
-            reader
-                .collection_sources(TIME_COLLECTION)
-                .unwrap()
-                .is_empty()
-        );
-        let body = reader
-            .blobs()
-            .get(items[0].object.as_ref().unwrap())
-            .unwrap()
-            .unwrap();
-        let body = String::from_utf8(body).unwrap();
-        assert!(body.contains("DTEND:20261028T103000Z\r\n"), "{body}");
-        assert!(!dir.path().join("unused").exists());
-
-        assert_eq!(worktime(&config, &[])["seconds"], 5400);
-    }
+    use crate::testing::{config, gtd_fixture, pimdir_account, timed};
 
     /// The bodies of the creates `collection` queued.
     fn queued(root: &std::path::Path, collection: &str) -> Vec<String> {
@@ -526,26 +436,28 @@ mod pimdir {
             .collect()
     }
 
-    /// Under a strategy writing to a synced calendar, a running entry
-    /// waits in the local time collection, so a start is seen before any
-    /// sync, and only finished entries are queued.
+    /// The kinds of the actions the queue of `collection` holds.
+    fn pending(root: &std::path::Path, collection: &str) -> Vec<String> {
+        let reader = PimdirReader::open(root).unwrap();
+        reader
+            .pending_actions(collection)
+            .unwrap()
+            .into_iter()
+            .map(|pending| pending.action.kind().to_owned())
+            .collect()
+    }
+
+    /// A start and a stop with no sync between are two queued adds,
+    /// counted at once, and unfog never writes the store as its owner:
+    /// nothing lands in the local time collection a former strategy kept.
     #[test]
-    fn a_running_entry_on_pimdir_is_seen_before_any_sync() {
+    fn a_start_and_a_stop_on_pimdir_need_no_sync() {
         let dir = tempfile::tempdir().unwrap();
         let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
-        let config = config(vec![(
-            "personal",
-            timed(
-                account,
-                TimeStrategy::Event,
-                Some("cal"),
-                &dir.path().join("unused"),
-            ),
-        )]);
+        let config = config(vec![("personal", timed(account, "cal"))]);
 
         start(&config, "next-1", "09:00");
         assert_eq!(running(&config), ["next-1"]);
-        assert!(queued(dir.path(), "cal").is_empty());
 
         let started = start(&config, "next-2", "10:00");
         assert_eq!(started["stopped"][0]["task"], "next-1");
@@ -556,324 +468,55 @@ mod pimdir {
         assert!(running(&config).is_empty());
 
         let queued = queued(dir.path(), "cal");
-        assert_eq!(queued.len(), 2, "{queued:?}");
-        assert!(
-            queued.iter().all(|body| body.contains("DTEND:")),
+        assert_eq!(queued.len(), 4, "{queued:?}");
+        assert_eq!(
+            queued.iter().filter(|body| body.contains("DTEND:")).count(),
+            2,
             "{queued:?}"
         );
+        assert_eq!(pending(dir.path(), "cal"), ["add", "add", "add", "add"]);
+        assert_eq!(worktime(&config, &[])["seconds"], 3600 + 1800);
 
-        // NOTE: each stop staged an add superseding the running entry,
-        // which reads as gone once the queue is folded in.
-        let reader = PimdirReader::open(dir.path()).unwrap().with_pending();
+        let reader = PimdirReader::open(dir.path()).unwrap();
         assert!(
             reader
                 .list_summaries(TIME_COLLECTION, None, 10)
                 .unwrap()
                 .is_empty()
         );
+    }
 
+    /// A closed start is removed only once a sync applied both it and
+    /// its finished entry: a remove of a queued create cannot be staged.
+    #[test]
+    fn a_closed_start_is_swept_once_both_are_synced() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
+        let config = config(vec![("personal", timed(account, "cal"))]);
+
+        start(&config, "next-1", "09:00");
+        stop(&config, "10:00");
+        start(&config, "next-2", "10:30");
+        assert_eq!(pending(dir.path(), "cal"), ["add", "add", "add"]);
+
+        crate::testing::drain(dir.path());
+        stop(&config, "11:00");
+
+        assert_eq!(pending(dir.path(), "cal"), ["add", "remove"]);
         assert_eq!(worktime(&config, &[])["seconds"], 3600 + 1800);
 
-        // NOTE: a second stop finds nothing running, and a sync applying
-        // the queue leaves the worktime as it was.
+        crate::testing::drain(dir.path());
+        assert!(running(&config).is_empty());
         assert!(
-            stop(&config, "11:00")["stopped"]
+            stop(&config, "11:05")["stopped"]
                 .as_array()
                 .unwrap()
                 .is_empty()
         );
+        assert_eq!(pending(dir.path(), "cal"), ["remove"]);
+
         crate::testing::drain(dir.path());
+        assert!(running(&config).is_empty());
         assert_eq!(worktime(&config, &[])["seconds"], 3600 + 1800);
     }
-
-    /// The `UID` of the one entry of the local time collection.
-    fn local_uid(root: &std::path::Path) -> String {
-        let reader = PimdirReader::open(root).unwrap();
-        let items = reader.list_summaries(TIME_COLLECTION, None, 10).unwrap();
-        assert_eq!(items.len(), 1);
-        let body = reader
-            .blobs()
-            .get(items[0].object.as_ref().unwrap())
-            .unwrap()
-            .unwrap();
-        crate::time::entry::uid_of(&body).unwrap()
-    }
-
-    /// Runs `migrate`, answering its JSON output and the text it prints.
-    fn migrate(config: &Config, to: &str) -> anyhow::Result<(serde_json::Value, String)> {
-        let mut printer = Kept::default();
-        TimeMigrateCommand::try_parse_from(["migrate", "--to", to])
-            .unwrap()
-            .execute_at(&mut printer, crate::testing::scope(config), at("22:00"))?;
-        Ok((printer.last().clone(), printer.last_text().to_owned()))
-    }
-
-    /// A migration into a pimdir calendar moves an entry of the store as
-    /// one add superseding it: an add the owner parks removes nothing.
-    #[test]
-    fn a_parked_migration_keeps_the_entry() {
-        let dir = tempfile::tempdir().unwrap();
-        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
-        let local = config(vec![(
-            "personal",
-            timed(
-                account.clone(),
-                TimeStrategy::Local,
-                Some("cal"),
-                dir.path(),
-            ),
-        )]);
-        start(&local, "next-1", "09:00");
-        stop(&local, "10:30");
-        let uid = local_uid(dir.path());
-
-        let event = config(vec![(
-            "personal",
-            timed(account, TimeStrategy::Event, Some("cal"), dir.path()),
-        )]);
-        let (_, text) = migrate(&event, "event").unwrap();
-        assert!(text.contains("1 entries are queued"), "{text}");
-        assert_eq!(worktime(&event, &[])["seconds"], 5400);
-
-        crate::testing::unread(dir.path(), "cal", &uid);
-        crate::testing::drain(dir.path());
-        let reader = PimdirReader::open(dir.path()).unwrap();
-        assert_eq!(reader.parked_actions().unwrap().len(), 1);
-        assert_eq!(worktime(&event, &[])["seconds"], 5400);
-    }
-
-    /// A migration onto a `UID` the calendar holds is refused before it is
-    /// staged, the entry left where it was.
-    #[test]
-    fn a_migration_onto_a_held_uid_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
-        let local = config(vec![(
-            "personal",
-            timed(
-                account.clone(),
-                TimeStrategy::Local,
-                Some("cal"),
-                dir.path(),
-            ),
-        )]);
-        start(&local, "next-1", "09:00");
-        stop(&local, "10:30");
-        crate::testing::unread(dir.path(), "cal", &local_uid(dir.path()));
-
-        let event = config(vec![(
-            "personal",
-            timed(account, TimeStrategy::Event, Some("cal"), dir.path()),
-        )]);
-        let err = migrate(&event, "event").unwrap_err();
-        assert_eq!(code_of(&err), Some(ErrorCode::Pimdir("item-duplicate")));
-        assert!(format!("{err:#}").contains("it was left in"), "{err:#}");
-        assert!(queued(dir.path(), "cal").is_empty());
-        assert_eq!(worktime(&event, &[])["seconds"], 5400);
-    }
-
-    /// A migration into a pimdir calendar lands at the next sync, the
-    /// local time collection emptied by it.
-    #[test]
-    fn a_migration_into_a_pimdir_calendar_lands_at_the_sync() {
-        let dir = tempfile::tempdir().unwrap();
-        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
-        let local = config(vec![(
-            "personal",
-            timed(
-                account.clone(),
-                TimeStrategy::Local,
-                Some("cal"),
-                dir.path(),
-            ),
-        )]);
-        start(&local, "next-1", "09:00");
-        stop(&local, "10:30");
-
-        let event = config(vec![(
-            "personal",
-            timed(account, TimeStrategy::Event, Some("cal"), dir.path()),
-        )]);
-        let (migrated, text) = migrate(&event, "event").unwrap();
-        assert_eq!(migrated["moved"], 0, "{migrated}");
-        assert!(migrated.get("queued").is_none(), "{migrated}");
-        assert!(text.contains("1 entries are queued"), "{text}");
-        assert_eq!(worktime(&event, &[])["seconds"], 5400);
-
-        // NOTE: a second run before the sync moves nothing twice.
-        let (_, again) = migrate(&event, "event").unwrap();
-        assert!(again.contains("1 entries are queued"), "{again}");
-        assert_eq!(queued(dir.path(), "cal").len(), 1);
-
-        crate::testing::drain(dir.path());
-        let reader = PimdirReader::open(dir.path()).unwrap();
-        assert!(reader.parked_actions().unwrap().is_empty());
-        assert!(
-            reader
-                .list_summaries(TIME_COLLECTION, None, 10)
-                .unwrap()
-                .is_empty()
-        );
-        assert_eq!(worktime(&event, &[])["seconds"], 5400);
-
-        let (landed, _) = migrate(&event, "event").unwrap();
-        assert_eq!(landed["kept"], 1, "{landed}");
-    }
-
-    /// A stop whose finished entry the owner parks keeps the entry
-    /// running where it was.
-    #[test]
-    fn a_parked_stop_keeps_the_running_entry() {
-        let dir = tempfile::tempdir().unwrap();
-        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
-        let config = config(vec![(
-            "personal",
-            timed(account, TimeStrategy::Event, Some("cal"), dir.path()),
-        )]);
-        start(&config, "next-1", "09:00");
-        let uid = local_uid(dir.path());
-
-        stop(&config, "10:30");
-        assert!(running(&config).is_empty());
-
-        crate::testing::unread(dir.path(), "cal", &uid);
-        crate::testing::drain(dir.path());
-        let reader = PimdirReader::open(dir.path()).unwrap();
-        assert_eq!(reader.parked_actions().unwrap().len(), 1);
-        assert_eq!(running(&config), ["next-1"]);
-    }
-
-    /// A stop whose finished entry names a `UID` the calendar holds is
-    /// refused before it is staged, the entry still running.
-    #[test]
-    fn a_stop_onto_a_held_uid_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
-        let config = config(vec![(
-            "personal",
-            timed(account, TimeStrategy::Event, Some("cal"), dir.path()),
-        )]);
-        start(&config, "next-1", "09:00");
-        crate::testing::unread(dir.path(), "cal", &local_uid(dir.path()));
-
-        let err = StopCommand::try_parse_from(["stop"])
-            .unwrap()
-            .execute_at(
-                &mut Kept::default(),
-                crate::testing::scope(&config),
-                at("10:30"),
-            )
-            .unwrap_err();
-        assert_eq!(code_of(&err), Some(ErrorCode::Pimdir("item-duplicate")));
-        assert!(queued(dir.path(), "cal").is_empty());
-        assert_eq!(running(&config), ["next-1"]);
-    }
-
-    /// A stop under `journal` on pimdir stages the start superseding the
-    /// running entry, then the stop; the sync lands the pair.
-    #[test]
-    fn a_stop_into_a_pimdir_journal_lands_the_pair() {
-        let dir = tempfile::tempdir().unwrap();
-        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
-        let config = config(vec![(
-            "personal",
-            timed(account, TimeStrategy::Journal, Some("cal"), dir.path()),
-        )]);
-        start(&config, "next-1", "09:00");
-        stop(&config, "10:30");
-
-        assert!(running(&config).is_empty());
-        assert_eq!(queued(dir.path(), "cal").len(), 2);
-        assert_eq!(worktime(&config, &[])["seconds"], 5400);
-
-        crate::testing::drain(dir.path());
-        let reader = PimdirReader::open(dir.path()).unwrap();
-        assert!(reader.parked_actions().unwrap().is_empty());
-        assert!(
-            reader
-                .list_summaries(TIME_COLLECTION, None, 10)
-                .unwrap()
-                .is_empty()
-        );
-        assert!(running(&config).is_empty());
-        assert_eq!(worktime(&config, &[])["seconds"], 5400);
-    }
-
-    /// A conversion between an event and a journal pair cannot ride one
-    /// superseding add, so into a pimdir calendar it is refused whole.
-    #[test]
-    fn a_conversion_into_a_pimdir_calendar_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let account = pimdir_account(dir.path(), &["cal"], &gtd_fixture());
-        let config = config(vec![(
-            "personal",
-            timed(account, TimeStrategy::Local, Some("cal"), dir.path()),
-        )]);
-        start(&config, "next-1", "09:00");
-        stop(&config, "10:30");
-
-        let err = migrate(&config, "journal").unwrap_err().to_string();
-        assert!(err.contains("nothing was moved"), "{err}");
-        assert!(queued(dir.path(), "cal").is_empty());
-        assert_eq!(worktime(&config, &[])["seconds"], 5400);
-    }
-}
-
-#[cfg(all(feature = "vdir", feature = "pimdir"))]
-mod across {
-    use super::*;
-    use crate::{
-        config::TimeStrategy,
-        testing::{config, gtd_fixture, pimdir_account, timed, vdir_account, vdir_items},
-    };
-
-    /// An entry of a vdir directory cannot ride a superseding add into a
-    /// pimdir calendar, and its copy there would only be queued: the
-    /// migration is refused before anything is written.
-    #[test]
-    fn a_migration_from_outside_the_store_into_it_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("home");
-        let vdir = vdir_account(&home, &["tasks"]);
-        vdir_items(&home, "tasks", &gtd_fixture());
-        let store = dir.path().join("store");
-        let pimdir = pimdir_account(&store, &["cal"], &[]);
-
-        let mut vdir = timed(
-            vdir,
-            TimeStrategy::Local,
-            Some("cal"),
-            &dir.path().join("local"),
-        );
-        vdir.time.account = Some("store".into());
-        let config = config(vec![("personal", vdir), ("store", pimdir)]);
-
-        start(&config, "next-1", "09:00");
-        stop(&config, "10:30");
-
-        let mut printer = Kept::default();
-        let err = TimeMigrateCommand::try_parse_from(["migrate", "--to", "event"])
-            .unwrap()
-            .execute_at(&mut printer, crate::testing::scope(&config), at("22:00"))
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("nothing was moved"), "{err}");
-
-        let reader = io_pimdir::client::reader::PimdirReader::open(&store).unwrap();
-        assert!(reader.list_pending_actions().unwrap().is_empty());
-        assert_eq!(
-            std::fs::read_dir(dir.path().join("local")).unwrap().count(),
-            1
-        );
-        assert_eq!(worktime(&config, &[])["seconds"], 5400);
-    }
-}
-
-#[test]
-fn a_duration_reads_as_hours_and_minutes() {
-    use crate::time::duration;
-
-    assert_eq!(duration(59), "0m");
-    assert_eq!(duration(45 * 60), "45m");
-    assert_eq!(duration(2 * 3600 + 5 * 60 + 30), "2h05");
 }

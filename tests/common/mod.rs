@@ -506,7 +506,7 @@ fn base64(bytes: &[u8]) -> String {
 pub struct Unfog {
     /// The configuration the binary reads.
     pub config: PathBuf,
-    /// Where it keeps the local time directory and other files.
+    /// Where it keeps its files.
     pub dir: PathBuf,
 }
 
@@ -524,11 +524,10 @@ impl Unfog {
 
         let toml = format!(
             "[accounts.e2e]\ndefault = true\ncaldav.home = \"{}{}\"\n\
-             caldav.auth.basic.username = {}\n{password}time.directory = \"{}\"\n{extra}",
+             caldav.auth.basic.username = {}\n{password}{extra}",
             server.url.trim_end_matches('/'),
             server.home,
             toml_string(&server.user),
-            dir.join("time").display(),
         );
 
         let config = dir.join("config.toml");

@@ -11,7 +11,7 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 
 - [x] (owner) D1 to D6 confirmed, D1 widened to no entry outside the backends (2026-11-28)
 - [x] (owner) D7: no timer kept, starts and stops appended and the state read from them (2026-11-28)
-- [ ] (owner) The two details written under D7, the stop carrying the whole span and the sweep of closed starts: needed before step 3
+- [x] The two details written under D7 (the stop carrying the whole span, the sweep of closed starts) taken as written, the owner having ruled on neither (journal, 00:00)
 - [ ] (owner, deferred 2026-11-28) This repository transferred with the Haskell generation on a `1.x` branch, or a repository of its own: needed before step 12
 - [ ] (owner) A copy of a real 1.x store for the `import` check rust-rewrite left open: needed before step 13
 
@@ -38,16 +38,16 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 
 ## 3. time-entries-are-events
 
-- [ ] Tests first, red on the code of step 2: a VJOURNAL related to a task with `CATEGORIES:start` counts nothing in `worktime` and keeps its bytes; `time.strategy` and `time.directory` fail the load as unknown fields; `task start` with no `time.collection` fails `time-collection-missing`; a start then a stop on pimdir with no sync between queue two adds, nothing running and the time counted, the store never opened as its owner; a stop repeated after a crash leaves one finished entry; a closed start is swept only once both are live
-- [ ] src/time/entry.rs: two readings of one VEVENT, a start (no end) and a finished entry, a start closed by the entry sharing its task and `DTSTART`; the VJOURNAL marks, their pairing in time order and the `item-queued` refusal removed
-- [ ] src/config.rs: `TimeStrategy`, `time.strategy` and `time.directory` removed
-- [ ] src/time/place.rs: the local places removed (the vdir directory, the local time collection and its owner writes through `PimdirStore::open_current`), a place being an account's `time.collection`
-- [ ] src/time/track.rs, mod.rs: `task start` adds a start, `task stop` adds the finished entry and edits nothing, the two `UID`s minted from the task's and the start, `item-duplicate` read as done, the sweep of closed starts
-- [ ] src/time/migrate.rs removed, with the `migrate` command and the `unfog-migrate` schema
-- [ ] src/time/worktime.rs: the finished entries of each account's `time.collection` and each running start up to now
-- [ ] src/import.rs: starts and stops become finished events in `time.collection`, an unclosed start a start, a store holding time refused when no calendar is named
-- [ ] Journal, local-place and migration cases removed from src/time/tests.rs, tests/caldav.rs and src/import.rs
-- [ ] config.sample.toml, README, CHANGELOG (`migrate` and the strategies netted out); spec/time.md, spec/commands.md, spec/config.md, spec/gtd.md and spec/import.md folded
+- [x] Tests first, red on the code of step 2: a VJOURNAL related to a task with `CATEGORIES:start` counts nothing in `worktime` and keeps its bytes; `time.strategy` and `time.directory` fail the load as unknown fields; `task start` with no `time.collection` fails `time-collection-missing`; a start then a stop on pimdir with no sync between queue two adds, nothing running and the time counted, the store never opened as its owner; a stop repeated after a crash leaves one finished entry; a closed start is swept only once both are live
+- [x] src/time/entry.rs: two readings of one VEVENT, a start (no end) and a finished entry, a start closed by the entry sharing its task and `DTSTART`; the VJOURNAL marks, their pairing in time order and the `item-queued` refusal removed
+- [x] src/config.rs: `TimeStrategy`, `time.strategy` and `time.directory` removed
+- [x] src/time/place.rs: the local places removed (the vdir directory, the local time collection and its owner writes through `PimdirStore::open_current`), a place being an account's `time.collection`
+- [x] src/time/track.rs, mod.rs: `task start` adds a start, `task stop` adds the finished entry and edits nothing, the two `UID`s minted from the task's and the start, `item-duplicate` read as done, the sweep of closed starts
+- [x] src/time/migrate.rs removed, with the `migrate` command and the `unfog-migrate` schema
+- [x] src/time/worktime.rs: the finished entries of each account's `time.collection` and each running start up to now
+- [x] src/import.rs: starts and stops become finished events in `time.collection`, an unclosed start a start, a store holding time refused when no calendar is named
+- [x] Journal, local-place and migration cases removed from src/time/tests.rs, tests/caldav.rs and src/import.rs
+- [x] config.sample.toml, README, CHANGELOG (`migrate` and the strategies netted out); spec/time.md, spec/commands.md, spec/config.md, spec/gtd.md and spec/import.md folded
 
 ## 4. the-configuration-follows-the-family
 

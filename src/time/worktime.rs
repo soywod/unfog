@@ -23,8 +23,8 @@ use crate::{
 
 /// Report the time spent, per task and per category.
 ///
-/// Sums every time entry of every place each account keeps them in, its
-/// current strategy or not, a running one counted up to now. `--since`
+/// Sums every time entry of the calendar each account names in
+/// `time.collection`, a running one counted up to now. `--since`
 /// and `--until` cut the entries to a span, `--category` keeps the tasks
 /// carrying it.
 ///
@@ -67,12 +67,12 @@ impl WorktimeCommand {
         let since = self.since.as_deref().map(bound).transpose()?;
         let until = self.until.as_deref().map(bound).transpose()?;
 
-        let entries = collect(&mut scope)?.entries;
+        let collected = collect(&mut scope)?;
         let tasks = scope.tasks()?;
 
         let mut per_task: BTreeMap<String, WorktimeTask> = BTreeMap::new();
 
-        for found in &entries {
+        for found in collected.counted() {
             let entry = &found.entry;
             let task = tasks.iter().find(|task| task.task.uid == entry.task);
             let categories: Vec<String> = task

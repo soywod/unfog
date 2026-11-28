@@ -45,15 +45,17 @@
 //! leaves every other line of a task byte for byte, so whatever another
 //! client keeps on a task survives unfog.
 //!
-//! GTD is the convention pimdir's guide states (GUIDE.md §17): three
+//! GTD is the convention pimdir conventions/gtd.md §1 states: three
 //! reserved `CATEGORIES` values, `inbox`, `waiting` and `someday`, every
 //! other category the person's own ([`shared::task::gtd`]). The views
 //! ([`gtd`]) span every account of the [`scope`], and a writer edits only
 //! the three values.
 //!
 //! Time tracking ([`time`]) is the one place unfog writes another kind: a
-//! time entry is a VEVENT, or a pair of VJOURNALs, tied to its task by
-//! `RELATED-TO`, kept where the account's `time.strategy` says.
+//! time entry is a VEVENT tied to its task by `RELATED-TO`, kept in the
+//! calendar `time.collection` names. A start and a stop are two appended
+//! events and what runs is read from them: no timer is kept, and nothing
+//! lives outside the backends.
 //!
 //! A task is addressed by its item's handle or by a prefix of its `UID`,
 //! dashes ignored, as unfog 1.x did ([`shared::task::find`]).
@@ -63,12 +65,12 @@
 //! The command tree ([`cli`]) is split into four groups, in this order.
 //! The `gtd` family (`capture`, `inbox`, `next`, `waiting`, `someday`,
 //! `clarify`, `review`) is the method unfog serves, across every
-//! account. The shared API (`tasklist`, `task`, `worktime`, `migrate`,
+//! account. The shared API (`tasklist`, `task`, `worktime`,
 //! `import`) is the portable surface, `task start`, `task stop` and
 //! `task status` tracking time across every account.
 //! The protocol-specific APIs (`caldav`, `pimdir`, `vdir`) each expose what
 //! only one backend has, gated behind its own cargo feature. The meta
-//! commands (`configure`, `account`, `completion`, `manual`, `json-schema`)
+//! commands (`account`, `completion`, `manual`, `json-schema`)
 //! inspect the configuration and generate the shell integration.
 //!
 //! ## Backend selection
@@ -82,13 +84,13 @@
 //!
 //! unfog 1.x kept its tasks in an append-only log of Haskell `Show` values.
 //! [`import`] folds it into one VTODO per task, its project a plain
-//! category, and pairs its starts and stops into time entries of the
-//! account's strategy.
+//! category, and pairs its starts and stops into time entries in the
+//! account's `time.collection`.
 //!
 //! ## Configuration
 //!
 //! Configuration is loaded by pimalaya-config from the first existing
-//! canonical path, or from `-c` / `UNFOG_CONFIG`, with later paths
+//! canonical path, or from `-c`, one path per flag, with later paths
 //! deep-merged on top of the first. The schema is multi-account: a
 //! top-level block plus named account blocks, each carrying an optional
 //! sub-block per backend, and the global block is folded under the

@@ -49,7 +49,7 @@ Next SHALL be sorted by due date (undated last), then priority (1 first, unset l
 
 ### Requirement: The views span every account
 
-A view, `gtd clarify`, `gtd review`, every `task` verb taking a task (`read`, `update`, `done`, `undone`, `delete`, `start`, `stop`), `task status`, `worktime` and `migrate` SHALL span every configured account, each through the backend `--backend` selects for it, and every tasklist of each; `-a/--account` SHALL narrow them to that account and `-l/--tasklist` to that tasklist. An account carrying no backend `--backend` allows SHALL be left out unless named. A task SHALL be found across that scope by its handle or a `UID` prefix, a prefix naming several tasks refused naming them.
+A view, `gtd clarify`, `gtd review`, every `task` verb taking a task (`read`, `update`, `done`, `undone`, `delete`, `start`, `stop`), `task status` and `worktime` SHALL span every configured account, each through the backend `--backend` selects for it, and every tasklist of each; `-a/--account` SHALL narrow them to that account and `-l/--tasklist` to that tasklist. An account carrying no backend `--backend` allows SHALL be left out unless named. A task SHALL be found across that scope by its handle or a `UID` prefix, a prefix naming several tasks refused naming them.
 
 An account that cannot be reached SHALL NOT fail a listing spanning several: the listing SHALL show what the others hold, warn on stderr naming the account and the error, and carry it in `--json` as `unreached: [{"account", "error"}]`. A verb writing one task SHALL fail when the task's account cannot be reached or when the task is not found and an account was unreached.
 
@@ -124,4 +124,4 @@ A move SHALL never remove the task from the source before it is known to land in
 
 ### Requirement: The command families
 
-`capture`, `inbox`, `next`, `waiting`, `someday`, `clarify` and `review` SHALL be the `gtd` family, with no top-level alias. `start`, `stop` and `status` SHALL be subcommands of `task`, spanning every account as the GTD verbs do. `worktime` and `migrate` SHALL be top-level. Each SHALL hand the printer a named `*Output` type registered in the json-schema registry under its command path joined with hyphens (`unfog-gtd-next`, `unfog-task-start`, `unfog-worktime`, `unfog-migrate`), with an object root.
+`capture`, `inbox`, `next`, `waiting`, `someday`, `clarify` and `review` SHALL be the `gtd` family, with no top-level alias. `start`, `stop` and `status` SHALL be subcommands of `task`, spanning every account as the GTD verbs do. `worktime` SHALL be top-level. Each SHALL hand the printer a named `*Output` type registered in the json-schema registry under its command path joined with hyphens (`unfog-gtd-next`, `unfog-task-start`, `unfog-worktime`), with an object root.

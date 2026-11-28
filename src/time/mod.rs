@@ -1,319 +1,209 @@
 //! # Time tracking
 //!
-//! `task start`, `task stop`, `task status`, `worktime` and `migrate`:
-//! time spent on a task, kept as time entries tied to it by `RELATED-TO`
-//! in one of the shapes pimdir's guide describes (GUIDE.md §18), where
-//! the account's `time.strategy` says ([`place`]).
+//! `task start`, `task stop`, `task status` and `worktime`: time spent on
+//! a task, kept as time entries tied to it by `RELATED-TO` in the calendar
+//! each account's `time.collection` names ([`place`]), the event shape of
+//! pimdir conventions/gtd.md §2.
 //!
-//! One entry runs at a time across every account, as in unfog 1.x: a
-//! start stops the running one first. Every place an account keeps
-//! entries in is read, whatever its strategy now, so a history survives a
-//! switch.
+//! No timer is kept anywhere. A start and a stop are two appended events,
+//! a start and the finished entry beside it, and what runs is read from
+//! them, as unfog 1.x read it from its log: nothing is ever edited, so a
+//! stop needs no sync to have applied its start. One task runs at a time
+//! across every account: a start stops the running one first.
 
 pub mod entry;
-pub mod migrate;
 pub mod place;
 pub mod track;
 pub mod worktime;
 
 use std::collections::{HashMap, HashSet};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use jiff::{Timestamp, tz::TimeZone};
+use log::warn;
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::{
     scope::Scope,
     time::{
-        entry::{Shape, TimeEntry, journal, parse, stop_event},
+        entry::{TimeEntry, entry_uid, event, parse},
         place::TimePlace,
     },
 };
 
-/// A time entry found in a scope, with where it lives.
+/// A time entry found in a scope, with the calendar holding it.
 #[derive(Clone, Debug)]
 pub struct Found {
-    /// The index of the account whose client reaches the place holding
-    /// it.
-    pub account: usize,
-    /// The index of the account whose strategy it follows: the task's,
-    /// else the one whose place holds it.
-    pub owner: usize,
-    /// The place holding it.
+    /// The calendar holding it.
     pub place: TimePlace,
     /// The entry.
     pub entry: TimeEntry,
 }
 
-/// Every time entry of a scope, and what each place holds.
+/// Every time entry of a scope.
 #[derive(Clone, Debug, Default)]
 pub struct Collected {
     /// The entries, each `UID` once.
     pub entries: Vec<Found>,
-    /// Every entry met, a `UID` met twice included, by place, shape and
-    /// `UID`: what a copy checks so it is never written twice.
-    held: HashSet<(PlaceKey, Shape, String)>,
-    /// The entries of `held` a place holds as a pimdir create queued for
-    /// the next sync, which may still be refused there.
-    queued: HashSet<(PlaceKey, Shape, String)>,
-}
-
-/// A place as a scope tells it apart: a collection is its account's, a
-/// local place may be shared by several.
-type PlaceKey = (Option<usize>, TimePlace);
-
-fn key(account: usize, place: &TimePlace) -> PlaceKey {
-    match place.is_local() {
-        true => (None, place.clone()),
-        false => (Some(account), place.clone()),
-    }
 }
 
 impl Collected {
-    /// Whether `place`, reached through the account at `account`,
-    /// holds an entry of `uid` in `shape`.
-    pub fn holds(&self, account: usize, place: &TimePlace, shape: Shape, uid: &str) -> bool {
-        self.held
-            .contains(&(key(account, place), shape, uid.to_owned()))
-    }
-
-    /// Whether `place`, reached through the account at `account`, holds
-    /// the entry of `uid` in `shape` only as a pimdir create queued for
-    /// the next sync.
-    pub fn queued(&self, account: usize, place: &TimePlace, shape: Shape, uid: &str) -> bool {
-        self.queued
-            .contains(&(key(account, place), shape, uid.to_owned()))
-    }
-
-    /// The running entries.
-    pub fn running(self) -> Vec<Found> {
+    /// The starts no finished entry closes: what runs.
+    pub fn running(&self) -> Vec<Found> {
         self.entries
-            .into_iter()
-            .filter(|found| found.entry.end.is_none())
+            .iter()
+            .filter(|found| found.entry.is_start() && !self.closed(&found.entry))
+            .cloned()
             .collect()
+    }
+
+    /// What a report counts: every finished entry, and every start no
+    /// finished entry closes.
+    pub fn counted(&self) -> Vec<&Found> {
+        self.entries
+            .iter()
+            .filter(|found| !found.entry.is_start() || !self.closed(&found.entry))
+            .collect()
+    }
+
+    /// The starts to remove: closed by a finished entry of the same
+    /// calendar, both live items (neither a create a pimdir store still
+    /// queues), the start's `UID` the finished entry's followed by
+    /// `-start`, so only a start unfog wrote goes.
+    pub fn sweepable(&self) -> Vec<&Found> {
+        self.entries
+            .iter()
+            .filter(|start| {
+                start.entry.is_start()
+                    && start.entry.item.id.is_some()
+                    && self.entries.iter().any(|finished| {
+                        finished.place == start.place
+                            && finished.entry.item.id.is_some()
+                            && start.entry.is_closed_by(&finished.entry)
+                            && start.entry.uid == format!("{}-start", finished.entry.uid)
+                    })
+            })
+            .collect()
+    }
+
+    /// Whether a finished entry of the scope closes `start`.
+    fn closed(&self, start: &TimeEntry) -> bool {
+        self.entries
+            .iter()
+            .any(|finished| start.is_closed_by(&finished.entry))
     }
 }
 
-/// Every time entry of every place of every account of the scope.
+/// Every time entry of the calendar of every account of the scope.
 ///
-/// A place two accounts share (one local directory, one pimdir store) is
-/// read once, and an entry found twice (a migration or a stop cut short)
-/// counts once.
-///
-/// A collection is shared with other calendar data, so an entry there
-/// counts only when it relates to a task of the scope; the local place
-/// holds nothing but unfog's own entries, kept even once their task is
-/// gone so the history stays whole. An entry of a local place several
-/// accounts share follows its task's account.
+/// A calendar two accounts share (one `time.account`) is read once, and
+/// an entry counts only when it relates to a task of the scope: the
+/// calendar may hold other events, someone else's time among them.
 pub fn collect(scope: &mut Scope) -> Result<Collected> {
-    let mut seen_places: Vec<PlaceKey> = Vec::new();
-    let mut seen_entries = HashSet::new();
-    let mut tasks: Option<HashMap<String, usize>> = None;
-    let mut collected = Collected::default();
-    let spanned = scope.accounts.iter().filter(|a| !a.extra).count();
+    let mut places: Vec<TimePlace> = Vec::new();
 
     for index in 0..scope.accounts.len() {
         if scope.accounts[index].extra {
             continue;
         }
 
-        for (account, place) in TimePlace::every(scope, index)? {
-            let place_key = key(account, &place);
+        if let Some(place) = TimePlace::of(scope, index)?
+            && !places.contains(&place)
+        {
+            places.push(place);
+        }
+    }
 
-            if seen_places.contains(&place_key) {
+    let mut collected = Collected::default();
+
+    if places.is_empty() {
+        return Ok(collected);
+    }
+
+    let tasks: HashMap<String, usize> = scope
+        .tasks()?
+        .into_iter()
+        .map(|found| (found.task.uid, found.account))
+        .collect();
+    let mut seen = HashSet::new();
+
+    for place in places {
+        let items = place.list(scope.client(place.account))?;
+
+        for entry in parse(items) {
+            if !tasks.contains_key(&entry.task) || !seen.insert(entry.uid.clone()) {
                 continue;
             }
-            seen_places.push(place_key.clone());
 
-            let items = place.list(scope.client(account))?;
-            let shared = !place.is_local();
-
-            if tasks.is_none() && (shared || spanned > 1) {
-                let located = scope.tasks()?;
-                let map = located
-                    .into_iter()
-                    .map(|found| (found.task.uid, found.account))
-                    .collect();
-                tasks = Some(map);
-            }
-
-            for entry in parse(items) {
-                let task_account = tasks
-                    .as_ref()
-                    .and_then(|tasks| tasks.get(&entry.task).copied());
-
-                if shared && tasks.is_some() && task_account.is_none() {
-                    continue;
-                }
-
-                collected
-                    .held
-                    .insert((place_key.clone(), entry.shape, entry.uid.clone()));
-
-                if entry.items.iter().any(|item| item.id.is_none()) {
-                    collected
-                        .queued
-                        .insert((place_key.clone(), entry.shape, entry.uid.clone()));
-                }
-
-                if !seen_entries.insert(entry.uid.clone()) {
-                    continue;
-                }
-
-                collected.entries.push(Found {
-                    account,
-                    owner: match shared {
-                        true => index,
-                        false => task_account.unwrap_or(index),
-                    },
-                    place: place.clone(),
-                    entry,
-                });
-            }
+            collected.entries.push(Found {
+                place: place.clone(),
+                entry,
+            });
         }
     }
 
     Ok(collected)
 }
 
-/// The `UID` of the stop half of the journal pair whose start is `uid`.
-pub fn stop_uid(uid: &str) -> String {
-    format!("{uid}-stop")
+/// Stops the start `found` at `now`: adds the finished entry beside it,
+/// from its start to `now`, under the `UID` [`entry_uid`] mints, and
+/// edits nothing. A start the calendar holds a finished entry for is not
+/// running, so a stop repeated after a crash writes nothing twice.
+pub fn stop(scope: &mut Scope, found: &Found, now: Timestamp) -> Result<TimeEntry> {
+    let start = &found.entry;
+    let uid = entry_uid(&start.task, start.start);
+    let contents = event(
+        &uid,
+        &start.task,
+        &start.summary,
+        start.start,
+        Some(now),
+        now,
+    );
+
+    let client = scope.client(found.place.account);
+    found
+        .place
+        .create(client, contents.clone())
+        .with_context(|| {
+            format!(
+                "Write the finished time entry of task `{}`; it still runs",
+                start.task
+            )
+        })?;
+
+    Ok(TimeEntry {
+        uid,
+        end: Some(now),
+        item: entry::RawItem {
+            id: None,
+            etag: None,
+            contents,
+        },
+        ..start.clone()
+    })
 }
 
-/// Stops a running entry at `now`.
-///
-/// A running entry waits in the local place (or, written by an older
-/// unfog, wherever its strategy wrote it): it is written finished where
-/// its owner's strategy says, in that shape, then removed from where it
-/// waited, so a sync only ever carries a finished entry. An entry already
-/// waiting where the strategy writes is stopped there: an event gets its
-/// `DTEND`, a journal its stop. A copy `collected` shows the target holds
-/// already (a stop cut short) is not written again.
-pub fn stop(
-    scope: &mut Scope,
-    collected: &Collected,
-    found: &mut Found,
-    now: Timestamp,
-) -> Result<()> {
-    let strategy = scope.client(found.owner).account.time_strategy();
-    let target = TimePlace::target(scope, found.owner, strategy)?;
-    let entry = &mut found.entry;
-    let stays = !found.place.is_local() || found.place == target.place;
+/// Removes every start `collected` finds closed and live, a warning
+/// standing for a removal that fails: a closed start counts nothing, so
+/// one left behind is untidy, never wrong.
+pub fn sweep(scope: &mut Scope, collected: &Collected) {
+    for found in collected.sweepable() {
+        let Some(id) = found.entry.item.id.as_deref() else {
+            continue;
+        };
 
-    if stays || entry.shape == Shape::Journal {
-        let client = scope.client(found.account);
+        let client = scope.client(found.place.account);
+        let etag = found.entry.item.etag.as_deref();
 
-        match entry.shape {
-            Shape::Event => {
-                let item = &entry.items[0];
-                let contents = stop_event(&item.contents, now)?;
-                found.place.update(client, item, contents)?;
-            }
-            Shape::Journal => {
-                let contents = journal(
-                    &stop_uid(&entry.uid),
-                    &entry.task,
-                    &entry.summary,
-                    now,
-                    false,
-                );
-                found.place.create(client, contents)?;
-            }
-        }
-
-        entry.end = Some(now);
-        return Ok(());
-    }
-
-    let item = entry.items[0].clone();
-    let finished = match target.shape {
-        Shape::Event => vec![stop_event(&item.contents, now)?],
-        Shape::Journal => vec![
-            journal(&entry.uid, &entry.task, &entry.summary, entry.start, true),
-            journal(
-                &stop_uid(&entry.uid),
-                &entry.task,
-                &entry.summary,
-                now,
-                false,
-            ),
-        ],
-    };
-
-    // NOTE: a write into a calendar of a pimdir store is only queued, and
-    // may still be parked or refused when its sync applies it: the
-    // running entry is then replaced by the first add rather than removed
-    // now, which only an entry of the same store can be.
-    let queues = target.place.queues(scope.client(target.account));
-    let held = collected.holds(target.account, &target.place, target.shape, &entry.uid);
-
-    if queues
-        && !found
-            .place
-            .shares_store(scope, found.account, target.account)
-    {
-        bail!(
-            "Cannot stop the time entry `{}` into {}: a write there is only queued for the next \
-             sync of its pimdir store, and the running entry in {} is outside that store, so \
-             nothing can remove it once the stopped one landed; it still runs. Set \
-             time.strategy = \"local\" to stop it on the device",
-            entry.uid,
-            target.place.describe(),
-            found.place.describe()
-        );
-    }
-
-    if queues && held && collected.queued(target.account, &target.place, target.shape, &entry.uid) {
-        bail!(
-            "The stopped time entry `{}` waits in the queue of {}; run a sync, then stop it again",
-            entry.uid,
-            target.place.describe()
-        );
-    }
-
-    if !held {
-        for (index, contents) in finished.into_iter().enumerate() {
-            let client = scope.client(target.account);
-            let written = match queues && index == 0 {
-                true => target
-                    .place
-                    .supersede(client, &found.place, &item, contents),
-                false => target.place.create(client, contents),
-            };
-
-            written.with_context(|| {
-                format!(
-                    "Write the stopped time entry `{}` to {}; it still runs in {}",
-                    entry.uid,
-                    target.place.describe(),
-                    found.place.describe()
-                )
-            })?;
+        if let Err(err) = found.place.delete(client, id, etag) {
+            warn!(
+                "cannot remove the closed start {}: {err:#}",
+                found.entry.uid
+            );
         }
     }
-
-    if !queues || held {
-        found
-            .place
-            .delete(scope.client(found.account), &item)
-            .with_context(|| {
-                format!(
-                    "The stopped time entry `{}` was written to {}, but removing it from {} \
-                     failed; the next stop removes it",
-                    entry.uid,
-                    target.place.describe(),
-                    found.place.describe()
-                )
-            })?;
-    }
-
-    entry.end = Some(now);
-    entry.shape = target.shape;
-    found.account = target.account;
-    found.place = target.place;
-    Ok(())
 }
 
 /// One time entry as a report shows it.
@@ -326,21 +216,20 @@ pub struct TimeEntryRow {
     pub summary: String,
     /// When the work started, RFC 3339 in UTC.
     pub start: String,
-    /// When it stopped, absent while it runs.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// When it stopped, `null` while it runs.
     pub end: Option<String>,
-    /// How long it ran, in seconds, up to now for a running entry.
+    /// How long it ran, in seconds, up to now for a running one.
     pub seconds: i64,
-    /// The account whose place holds it.
+    /// The account whose calendar holds it.
     pub account: String,
-    /// Where it is kept.
+    /// The calendar holding it.
     pub place: String,
 }
 
 impl TimeEntryRow {
-    /// The row of `found`, a running entry counted up to `now`.
-    pub fn new(scope: &Scope, found: &Found, now: Timestamp) -> Self {
-        let entry = &found.entry;
+    /// The row of `entry`, kept in `place`, a running one counted up to
+    /// `now`.
+    pub fn new(scope: &Scope, place: &TimePlace, entry: &TimeEntry, now: Timestamp) -> Self {
         let end = entry.end.unwrap_or(now);
 
         Self {
@@ -352,8 +241,8 @@ impl TimeEntryRow {
                 .as_second()
                 .saturating_sub(entry.start.as_second())
                 .max(0),
-            account: scope.name(found.account).to_owned(),
-            place: found.place.describe(),
+            account: scope.name(place.account).to_owned(),
+            place: place.describe(scope),
         }
     }
 

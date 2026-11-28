@@ -12,7 +12,7 @@ Unfog 2, rewritten in Rust (the `src/` crate), is a GTD task manager over plain 
 
 ### What changes for 1.x users
 
-`context` is gone: `gtd next --category <c>` replaces it. `start`, `stop` and `status` move under `task`, `worktime` stays, their time kept where `time.strategy` says. `unfog import <store>` reads a 1.x store: its projects become plain categories, its starts and stops time entries.
+`context` is gone: `gtd next --category <c>` replaces it. `start`, `stop` and `status` move under `task`, `worktime` stays, their time kept in the calendar `time.collection` names. `unfog import <store>` reads a 1.x store: its projects become plain categories, its starts and stops time entries.
 
 ### GTD
 
@@ -42,15 +42,7 @@ unfog task stop
 unfog worktime --since 2026-10-26 -C work
 ```
 
-One entry runs at a time: a start stops the running one first. A running entry waits on the device, so `task status` sees it before any sync; `task stop` writes it finished where `time.strategy` says, per account:
-
-| Strategy | Entry | Where | Synced |
-| --- | --- | --- | --- |
-| `local` (default) | a VEVENT | the pimdir store's local time collection on the pimdir backend, else `time.directory` (`$XDG_DATA_HOME/unfog/time`) | no |
-| `event` | a VEVENT (`DTSTART`, `DTEND` once stopped, `TRANSP:TRANSPARENT`, `RELATED-TO` the task) | the calendar `time.collection` names, of the account `time.account` names when set | yes |
-| `journal` | a pair of VJOURNALs, `CATEGORIES:start` and `stop` | the calendar `time.collection` names, of the account `time.account` names when set | where the server takes VJOURNAL |
-
-Track time on more than one device with `event`. Give `time.collection` a calendar of its own that accepts VEVENT: only transparent events relating to a task count as entries, and any other event there is left alone. `worktime` reads every place an account keeps entries in, so a history survives a switch, and `unfog migrate --to event` moves the entries, keeping their UID, so a run cut short resumes. See config.sample.toml for every option.
+One task runs at a time: a start stops the running one first. Time is kept in the calendar `time.collection` names, of the account `time.account` names when set, and nowhere else: a start adds an event without an end (`TRANSP:TRANSPARENT`, `RELATED-TO` the task), a stop the finished entry beside it, and nothing is edited, so a start made on another machine runs here once synced and a stop on a pimdir store needs no sync between. Give `time.collection` a calendar of its own that accepts VEVENT: only transparent events relating to a task count as entries, and any other event there is left alone. See config.sample.toml for every option.
 
 ## Unfog 1 (Haskell)
 
