@@ -4,6 +4,8 @@
 //! fields it names alone, an empty value clearing one, and refuses a
 //! tasklist the account does not hold.
 
+#![cfg(feature = "vdir")]
+
 use std::{
     fs,
     path::Path,

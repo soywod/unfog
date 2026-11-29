@@ -103,3 +103,21 @@ fn a_view_keeps_an_account_left_out_of_the_build_as_an_error() {
     assert_eq!(error["account"], "remote", "{json}");
     assert_eq!(error["code"], "backend-not-built", "{json}");
 }
+
+/// `account check` reports a block of a backend the build leaves out as a
+/// failed row coded `backend-not-built`, then exits 3, rather than
+/// skipping it.
+#[cfg(not(feature = "vdir"))]
+#[test]
+fn a_check_reports_a_backend_left_out_of_the_build() {
+    let home = TempDir::new().unwrap();
+    let config = "[accounts.a]\ndefault = true\nvdir.root = \"/nowhere\"\n";
+    let output = run(home.path(), config, &["account", "check"]);
+
+    assert_eq!(output.status.code(), Some(3));
+    let json = json(&output);
+    let row = &json["accounts"][0]["backends"][0];
+    assert_eq!(row["backend"], "vdir", "{json}");
+    assert_eq!(row["ok"], false, "{json}");
+    assert_eq!(row["code"], "backend-not-built", "{json}");
+}

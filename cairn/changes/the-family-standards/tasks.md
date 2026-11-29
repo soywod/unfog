@@ -97,13 +97,13 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 
 ## 10. every-feature-set-builds-clean
 
-- [ ] Cargo.toml: every dependency with `default-features = false` and named features, alphabetical; `idna_adapter` pinned, the non-ASCII host refusal
-- [ ] deny.toml: `[graph]` targets, licences trimmed, `cargo deny check` clean
-- [ ] .github/workflows/tests.yml: the `features` job; shell.nix with OpenSSL
-- [ ] Unit tests opening no socket (checked under `unshare --net`), the socket ones in tests/proxy.rs
-- [ ] Feature gates on items alone, no `cfg(not(...))` twin left (the one of src/time/place.rs goes at step 3)
-- [ ] tests/docs.rs; tests/pimdir-path.sh and tests/radicale.sh ported or retired case by case
-- [ ] spec/packaging.md from the delta
+- [x] Cargo.toml: every dependency with `default-features = false` and named features, alphabetical; `idna_adapter` pinned, the non-ASCII host refusal
+- [x] deny.toml: `[graph]` targets, licences trimmed, `cargo deny check` clean
+- [x] .github/workflows/tests.yml: the `features` job; shell.nix with OpenSSL
+- [x] Unit tests opening no socket (checked under `unshare -rn`), the socket one in tests/scope.rs (no tests/proxy.rs: journal)
+- [x] Feature gates on items alone, the configuration's `IgnoredAny` twins kept (journal)
+- [ ] tests/docs.rs (moved to step 12); tests/pimdir-path.sh and tests/radicale.sh kept (journal)
+- [x] spec/packaging.md from the delta
 
 ## 11. live-provider-tests
 

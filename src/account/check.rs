@@ -110,6 +110,11 @@ fn check_account(account_config: &AccountConfig, backend: Backend) -> Vec<Backen
         checks.push(check);
     }
 
+    if backend == Backend::Auto {
+        let not_built = account_config.not_built().into_iter();
+        checks.extend(not_built.map(left_out));
+    }
+
     checks
 }
 
@@ -238,5 +243,17 @@ mod tests {
             Err(_) => Vec::new(),
         };
         assert!(left.is_empty(), "{left:?}");
+    }
+}
+
+/// The row of `backend`, a backend this build leaves out: `auto` reports
+/// it rather than skips it, as it refuses it for a unified command.
+fn left_out(backend: &'static str) -> BackendCheck<ErrorCode> {
+    BackendCheck {
+        backend,
+        ok: false,
+        code: Some(ErrorCode::BackendNotBuilt),
+        error: Some(crate::backend::not_built(backend)),
+        tls: None,
     }
 }

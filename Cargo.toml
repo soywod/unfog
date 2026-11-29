@@ -41,6 +41,7 @@ base64-codec = { version = "0.1", default-features = false, features = ["alloc"]
 clap = { version = "4.4", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
 getrandom = { version = "0.4", default-features = false }
 ical-rs = { version = "0.7.3", default-features = false, features = ["parser", "tzdb"] }
+idna_adapter = { version = "=1.0.0", default-features = false }
 io-http = { version = "0.9", default-features = false, optional = true }
 io-pimdir = { version = "1.0.0", default-features = false, optional = true }
 io-vdir = { version = "0.3", default-features = false, features = ["client", "serde"], optional = true }

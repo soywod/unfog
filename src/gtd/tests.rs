@@ -1090,8 +1090,6 @@ mod cli {
     use std::{fs, path::Path};
 
     use clap::Parser;
-    #[cfg(feature = "caldav")]
-    use pimalaya_cli::error::PartialOutcome;
 
     use crate::{
         cli::UnfogCli,
@@ -1111,23 +1109,6 @@ mod cli {
             cli.backend,
         )?;
         Ok(printer.outputs.last().cloned().unwrap_or_default())
-    }
-
-    /// Runs a command whose result may fall short of a full success,
-    /// answering what it printed and how it ended.
-    #[cfg(feature = "caldav")]
-    fn run_partial(config: &Path, args: &[&str]) -> (serde_json::Value, anyhow::Result<()>) {
-        let config = config.to_string_lossy().into_owned();
-        let argv = [&["unfog", "-c", config.as_str()], args].concat();
-        let cli = UnfogCli::try_parse_from(argv).unwrap();
-        let mut printer = Kept::default();
-        let result = cli.command.unwrap().execute(
-            &mut printer,
-            &cli.config.paths,
-            cli.account.name.as_deref(),
-            cli.backend,
-        );
-        (printer.outputs.last().cloned().unwrap_or_default(), result)
     }
 
     /// A vdir account of two tasklists, `tasks` the default one, and the
@@ -1215,34 +1196,6 @@ mod cli {
         run(&config, &["gtd", "clarify", &short, "--next"]).unwrap();
         let body = fs::read_to_string(dir.path().join("home/tasks/0.ics")).unwrap();
         assert!(!body.contains("inbox"), "{body}");
-    }
-
-    /// A dead account leaves the others listed, named in the output.
-    #[cfg(feature = "caldav")]
-    #[test]
-    fn an_unreached_account_hides_nothing_else() {
-        let dir = tempfile::tempdir().unwrap();
-        let config = home(
-            dir.path(),
-            &[("tasks", task("aaaa1111", "SUMMARY:Here\r\n"))],
-            "[accounts.dead]\ncaldav.server = \"http://127.0.0.1:9/dav/\"\n\
-             caldav.auth.basic.username = \"x\"\ncaldav.auth.basic.password.raw = \"x\"\n",
-        );
-
-        let (next, result) = run_partial(&config, &["gtd", "next"]);
-        assert!(result.unwrap_err().is::<PartialOutcome>());
-        assert_eq!(next["tasks"][0]["uid"], "aaaa1111", "{next}");
-        let unreached = &next["errors"][0];
-        assert_eq!(unreached["kind"], "unreached", "{next}");
-        assert_eq!(unreached["account"], "dead", "{next}");
-        assert_eq!(unreached["id"], serde_json::Value::Null, "{next}");
-
-        // NOTE: a task not found while an account was unreached says so.
-        let err = run(&config, &["gtd", "clarify", "zzzz", "--next"]).unwrap_err();
-        assert!(err.to_string().contains("dead"), "{err}");
-
-        // NOTE: alone, the dead account fails.
-        assert!(run(&config, &["-a", "dead", "gtd", "next"]).is_err());
     }
 }
 

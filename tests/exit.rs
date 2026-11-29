@@ -90,6 +90,7 @@ fn a_standard_command_without_its_argument_is_a_refused_command_line() {
 
 /// A check with a backend that does not answer prints every row, then
 /// exits 3: the report is the result, short of a full success.
+#[cfg(feature = "vdir")]
 #[test]
 fn a_failed_account_check_prints_its_report_and_exits_three() {
     let home = TempDir::new().unwrap();
@@ -118,6 +119,7 @@ fn a_failed_account_check_prints_its_report_and_exits_three() {
 /// A CalDAV row names the TLS it was configured with, `null` over a
 /// cleartext `http` server, whether the server answered or not.
 #[test]
+#[cfg(feature = "caldav")]
 fn a_caldav_check_row_names_its_tls() {
     let home = TempDir::new().unwrap();
 

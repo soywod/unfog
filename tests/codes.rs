@@ -3,6 +3,8 @@
 //! The built binary over a vdir home, under `--json`: each refusal a
 //! caller acts on carries its stable code in the failure object, exit 1.
 
+#![cfg(feature = "vdir")]
+
 use std::{
     fs,
     path::Path,

@@ -1,3 +1,18 @@
+[graph]
+targets = [
+  "aarch64-apple-darwin",
+  "aarch64-unknown-linux-gnu",
+  "aarch64-unknown-linux-musl",
+  "arm-unknown-linux-musleabihf",
+  "armv7-unknown-linux-musleabihf",
+  "i686-unknown-linux-musl",
+  "x86_64-apple-darwin",
+  "x86_64-pc-windows-gnu",
+  "x86_64-pc-windows-msvc",
+  "x86_64-unknown-linux-gnu",
+  "x86_64-unknown-linux-musl",
+]
+
 [sources]
 allow-org.github = ["pimalaya"]
 unknown-git = "deny"
@@ -5,22 +20,11 @@ unknown-registry = "deny"
 
 [licenses]
 allow = [
-  "0BSD",
-  "Apache-2.0 WITH LLVM-exception",
   "Apache-2.0",
   "BSD-3-Clause",
-  "CDLA-Permissive-2.0",
   "ISC",
   "MIT",
   "MPL-2.0",
   "Unicode-3.0",
   "Zlib",
-]
-
-[advisories]
-# chrono is unmaintained, not vulnerable, with no maintained release to
-# move to. imap-types exposes it in its API (duesee/imap-codec#752), and
-# the family moves its own code to jiff.
-ignore = [
-  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, see duesee/imap-codec#752" },
 ]

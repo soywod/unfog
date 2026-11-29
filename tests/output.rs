@@ -5,6 +5,8 @@
 //! its `encoding`; a receipt says whether the write is queued; and a text
 //! a file provides is defused before it reaches the terminal.
 
+#![cfg(feature = "vdir")]
+
 use std::{
     fs,
     path::Path,

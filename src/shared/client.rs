@@ -11,6 +11,11 @@
 //! its level per capability (src/capability.rs): a verb a backend does
 //! not serve is refused coded `capability-missing` before it connects.
 
+#![cfg_attr(
+    not(any(feature = "vdir", feature = "caldav", feature = "pimdir")),
+    allow(unused_variables)
+)]
+
 use std::path::{Path, PathBuf};
 
 #[cfg(not(any(feature = "vdir", feature = "caldav", feature = "pimdir")))]
@@ -97,6 +102,7 @@ enum BackendConfig {
     /// Stands in when no backend is compiled in: never built, so every
     /// match over the backends stays exhaustive.
     #[cfg(not(any(feature = "vdir", feature = "caldav", feature = "pimdir")))]
+    #[allow(dead_code)]
     Unused(Infallible),
 }
 
@@ -111,6 +117,7 @@ enum BackendClient {
     /// Stands in when no backend is compiled in: never built, so every
     /// match over the backends stays exhaustive.
     #[cfg(not(any(feature = "vdir", feature = "caldav", feature = "pimdir")))]
+    #[allow(dead_code)]
     Unused(Infallible),
 }
 

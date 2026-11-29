@@ -64,6 +64,10 @@ fn queued(tasklist: &str) -> anyhow::Error {
 ///
 /// The kind is applied before the page, so a page of tasks is a page of
 /// VTODOs rather than the VTODOs among a page of any kind.
+#[cfg_attr(
+    not(any(feature = "vdir", feature = "caldav", feature = "pimdir")),
+    allow(dead_code)
+)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TaskItemQuery {
     /// 1-indexed page, `None` being the first.
