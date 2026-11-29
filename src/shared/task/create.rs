@@ -9,7 +9,7 @@ use core::fmt;
 use anyhow::{Result, bail};
 use clap::Parser;
 use jiff::Timestamp;
-use pimalaya_cli::printer::Printer;
+use pimalaya_cli::{printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -136,17 +136,19 @@ pub struct TaskCreatedOutput {
     /// id it staged, the store giving it its public id once a sync
     /// applied it.
     pub id: String,
-    /// Whether the write was queued for a sync rather than made, which
-    /// only the wording tells.
-    #[serde(skip)]
+    /// Whether a sync engine applies the write later rather than now.
     pub queued: bool,
 }
 
 impl fmt::Display for TaskCreatedOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.queued {
-            true => writeln!(f, "Task `{}` queued for creation by the next sync", self.id),
-            false => writeln!(f, "Task `{}` successfully created", self.id),
+            true => writeln!(
+                f,
+                "Task `{}` queued for creation by the next sync",
+                text(&self.id)
+            ),
+            false => writeln!(f, "Task `{}` successfully created", text(&self.id)),
         }
     }
 }

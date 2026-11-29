@@ -61,7 +61,7 @@ Every command taking a task SHALL accept the backend's handle of its item, or a 
 
 ### Requirement: Reading a task
 
-`task read <TASK>` SHALL print the task's fields, and with `--raw` the exact bytes the backend stores. Under `--json` it SHALL print the projection and the raw iCalendar as text.
+`task read <TASK>` SHALL print the task's fields, and with `--raw` the exact bytes the backend stores, defused for the terminal. Under `--json` it SHALL print the projection beside `contents` and `encoding`: the stored text, `encoding` `utf-8`, or its base64 (RFC 4648, padded), `encoding` `base64`, for bytes that are not valid UTF-8, never decoded lossily.
 
 ### Requirement: A source, the field flags and the composer stack
 
@@ -106,6 +106,20 @@ A flag a backend cannot hold SHALL be refused on that backend before anything is
 ### Requirement: Deleting a task
 
 `task delete <TASK>` SHALL delete the item holding the task, gated on the entity tag it read.
+
+### Requirement: Every key prints
+
+Every key of unfog's own output types SHALL print, `null` when the value is absent and `[]` for an empty collection, so a reader of one output reads every other alike (pimalaya-cli output.md, Absent is null). A listing spanning several accounts (the views, `gtd review`, `worktime`, `task status`) SHALL carry `errors`, one item error per account it could not reach, `{id, code, error, sources, kind, account}` with `id` `null` and `kind` `unreached`, `[]` when it reached every one, and SHALL exit 3 when it is not empty, its text printing the errors last as aligned `Error:` lines. A text a server or a file provides (a summary, a category, an id, a calendar name, a parked write's error) SHALL be defused through pimalaya-cli's `sanitize` before it reaches the terminal, the JSON keeping it exact.
+
+#### Scenario: A task with no due date
+- GIVEN a task carrying no `DUE`
+- WHEN `unfog --json task list` runs
+- THEN its row carries `"due":null`
+
+#### Scenario: A summary holding an escape sequence
+- GIVEN a task whose `SUMMARY` holds an ESC character
+- WHEN `unfog task list` runs
+- THEN the text prints U+FFFD in its place, and `unfog --json task list` the summary exact
 
 ### Requirement: The output contract
 
@@ -165,9 +179,9 @@ A failure io-pimdir reports SHALL carry under `--json` the code io-pimdir gives 
 
 ### Requirement: A queued write says so
 
-Every task listed (a listing, a view, `task read`) SHALL carry `queued`: true for a pimdir create a sync has not applied yet, its id then `null`, false otherwise. When a write is staged in a pimdir store's queue rather than made, the text output of `task create`, `task update`, `task done`, `task undone`, `task delete`, `gtd capture` and `gtd clarify` SHALL say it is queued for the next sync rather than created, updated or deleted; their JSON output SHALL carry no `queued` field, its shape the same on every backend. A create SHALL return the link id it staged (pimdir STORAGE Annex A.3), never a placeholder.
+Every task listed (a listing, a view, `task read`) SHALL carry `queued`: true for a pimdir create a sync has not applied yet, its `id` then `null`, false otherwise. This is unfog's one departure from the family, where a queued creation shows in `pimdir queue list` alone: a capture SHALL show in the Inbox at once. Every write's receipt (`task create`, `task update`, `task done`, `task undone`, `task delete`, `gtd capture`, `gtd clarify`) SHALL carry `queued` on every backend, `true` when a sync engine applies the write later, and its text SHALL then say it is queued for the next sync. A create SHALL return as `id` the link id it staged (pimdir STORAGE Annex A.3), never a placeholder.
 
 #### Scenario: A capture on pimdir
 - GIVEN an account on the pimdir backend
 - WHEN `unfog gtd capture Call Bob` runs
-- THEN the text output says the task is queued for the next sync, the JSON output carries `id`, `uid`, `tasklist` and `summary` alone, and `unfog gtd inbox --json` lists the task with a `null` id and `queued: true`
+- THEN the text output says the task is queued for the next sync, the receipt carries `id` and `"queued":true`, and `unfog gtd inbox --json` lists the task with a `null` id and `queued: true`

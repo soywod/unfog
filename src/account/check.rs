@@ -7,6 +7,8 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 use clap::Parser;
+#[cfg(feature = "caldav")]
+use pimalaya_cli::account::BackendCheckTls;
 use pimalaya_cli::{
     account::{AccountCheck, AccountCheckOutput, BackendCheck},
     error::PartialOutcome,
@@ -102,10 +104,10 @@ fn check_account(account_config: &AccountConfig, backend: Backend) -> Vec<Backen
     if backend.allows_caldav()
         && let Some(config) = account_config.caldav.clone()
     {
-        checks.push(BackendCheck::new(
-            "caldav",
-            check_caldav(config, &mut resolver),
-        ));
+        let tls = caldav_tls(&config);
+        let mut check = BackendCheck::new("caldav", check_caldav(config, &mut resolver));
+        check.tls = tls;
+        checks.push(check);
     }
 
     checks
@@ -151,6 +153,46 @@ fn check_pimdir(config: crate::config::PimdirConfig) -> Result<()> {
 fn check_caldav(config: crate::config::CaldavConfig, resolver: &mut SecretResolver) -> Result<()> {
     crate::caldav::client::connect(&config, resolver)?;
     Ok(())
+}
+
+/// The TLS of a CalDAV block, as `tls` configures it, a field the build's
+/// default answers `None`; none at all when its home or server names a
+/// cleartext `http` URL.
+#[cfg(feature = "caldav")]
+fn caldav_tls(config: &crate::config::CaldavConfig) -> Option<BackendCheckTls> {
+    use crate::config::{RustlsCryptoConfig, TlsProviderConfig};
+
+    let cleartext = match (&config.home, &config.server) {
+        (Some(home), _) => home.scheme() == "http",
+        (None, Some(server)) => server
+            .split_once("://")
+            .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("http")),
+        (None, None) => false,
+    };
+
+    if cleartext {
+        return None;
+    }
+
+    let tls = &config.tls;
+    let provider = tls.provider.as_ref().map(|provider| match provider {
+        TlsProviderConfig::Rustls => "rustls",
+        TlsProviderConfig::NativeTls => "native-tls",
+    });
+    let crypto = tls.rustls.crypto.as_ref().map(|crypto| match crypto {
+        RustlsCryptoConfig::Aws => "aws",
+        RustlsCryptoConfig::Ring => "ring",
+    });
+
+    Some(BackendCheckTls {
+        provider: provider.map(String::from),
+        crypto: crypto.map(String::from),
+        cert: tls.cert.as_ref().map(|cert| cert.display().to_string()),
+        client_cert: tls
+            .client
+            .as_ref()
+            .map(|client| client.cert.display().to_string()),
+    })
 }
 
 #[cfg(all(test, feature = "pimdir"))]

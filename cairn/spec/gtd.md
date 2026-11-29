@@ -30,7 +30,7 @@ A task SHALL be open when its `STATUS` is anything but `COMPLETED` and `CANCELLE
 | Someday | `kind:task -status:completed -status:cancelled category:someday` |
 | Next | `kind:task -status:completed -status:cancelled -category:inbox -category:waiting -category:someday` |
 
-Next SHALL be sorted by due date (undated last), then priority (1 first, unset last), then oldest captured first; the other views oldest captured first. A task's capture SHALL be its `CREATED`, else its `DTSTAMP`. Rows SHALL carry the account, the tasklist and a short id long enough to tell apart every `UID` of the scope, so every verb taking a task accepts it. The table SHALL show each task's short id, summary, due date, priority (as `task list` spells it), its own categories and tasklist, and its account when the scope spans several; Waiting SHALL also show each task's `CONTACT`s and how many whole days it has waited since its `DTSTAMP`, carried in `--json` as `waitedDays`. A listing an account could not reach SHALL carry it in `--json` as `unreached`.
+Next SHALL be sorted by due date (undated last), then priority (1 first, unset last), then oldest captured first; the other views oldest captured first. A task's capture SHALL be its `CREATED`, else its `DTSTAMP`. Rows SHALL carry the account, the tasklist and a short id long enough to tell apart every `UID` of the scope, so every verb taking a task accepts it. The table SHALL show each task's short id, summary, due date, priority (as `task list` spells it), its own categories and tasklist, and its account when the scope spans several; Waiting SHALL also show each task's `CONTACT`s and how many whole days it has waited since its `DTSTAMP`, carried in `--json` as `waitedDays`. A listing an account could not reach SHALL name it in its `errors`.
 
 #### Scenario: A to-do another client wrote is a next action
 - GIVEN a task carrying no `STATUS` and `CATEGORIES:home`
@@ -51,12 +51,12 @@ Next SHALL be sorted by due date (undated last), then priority (1 first, unset l
 
 A view, `gtd clarify`, `gtd review`, every `task` verb taking a task (`read`, `update`, `done`, `undone`, `delete`, `start`, `stop`), `task status` and `worktime` SHALL span every configured account, each through the backend `--backend` selects for it, and every tasklist of each; `-a/--account` SHALL narrow them to that account and `-l/--tasklist` to that tasklist. An account carrying no backend `--backend` allows SHALL be left out unless named. A task SHALL be found across that scope by its handle or a `UID` prefix, a prefix naming several tasks refused naming them.
 
-An account that cannot be reached SHALL NOT fail a listing spanning several: the listing SHALL show what the others hold, warn on stderr naming the account and the error, and carry it in `--json` as `unreached: [{"account", "error"}]`. A verb writing one task SHALL fail when the task's account cannot be reached or when the task is not found and an account was unreached.
+An account that cannot be reached SHALL NOT fail a listing spanning several: the listing SHALL show what the others hold, name the account in its `errors` as an item error of `kind` `unreached` (commands, Every key prints), and exit 3. A verb writing one task SHALL fail when the task's account cannot be reached or when the task is not found and an account was unreached, the latter coded `task-not-found` naming the accounts unreached.
 
 #### Scenario: One dead account
 - GIVEN two accounts, one a CalDAV server refusing connections
-- WHEN `unfog gtd next` runs
-- THEN it lists the other account's next actions, warns about the dead one, and exits 0
+- WHEN `unfog --json gtd next` runs
+- THEN it lists the other account's next actions, its `errors` naming the dead one under `kind` `unreached`, and exits 3
 
 ### Requirement: The views on each backend
 

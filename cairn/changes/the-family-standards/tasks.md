@@ -60,13 +60,14 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 
 ## 5. the-outputs-follow-the-family
 
-- [ ] `pimalaya_cli::clap::parse`, the bare `--json` refusal, exit statuses 2 and 3 with tests/exit.rs
-- [ ] src/error.rs: the code table of the delta, every variant in every build, `PIMDIR_CODES` and `ErrorCode::of_pimdir` as calendula's src/pimdir/client.rs
-- [ ] `account list` and `account check` on the kit's `account` types (`notBuilt`, `code`, `tls`), a failed check exiting 3
-- [ ] Tasklist rows, receipts with `queued`, `encoding` beside raw iCalendar, no `skip_serializing_if` on an output
-- [ ] `errors` on every listing and view, `unreached` and its stderr warning replaced, src/scope.rs
-- [ ] Text through `Columns`, `Fields`, `Listing`, `ItemErrors` and `sanitize`
-- [ ] `registry.check` test, `unfog-item-error`; tests/account.rs, tests/write.rs
+- [x] `pimalaya_cli::clap::parse`, the bare `--json` refusal, exit statuses 2 and 3 with tests/exit.rs
+- [x] src/error.rs: the code table of the delta, every variant in every build, `PIMDIR_CODES` and `ErrorCode::of_pimdir` as calendula's src/pimdir/client.rs
+- [x] `account list` and `account check` on the kit's `account` types (`notBuilt`, `code`, `tls`), a failed check exiting 3
+- [x] Tasklist rows, receipts with `queued`, `encoding` beside raw iCalendar, no `skip_serializing_if` on an output
+- [x] `errors` on every listing and view, `unreached` and its stderr warning replaced, src/scope.rs
+- [x] Text through `Columns`, `Fields`, `ItemErrors` and `sanitize`; `Listing`'s `Account:` header not taken (journal)
+- [x] `registry.check` test, `unfog-item-error`; tests/exit.rs, tests/codes.rs, tests/output.rs in place of tests/account.rs and tests/write.rs (journal)
+- [ ] A CalDAV listing truncated or holding unreadable items as item errors, not warnings: parked (journal)
 
 ## 6. the-verbs-are-the-familys
 

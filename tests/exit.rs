@@ -114,3 +114,34 @@ fn a_failed_account_check_prints_its_report_and_exits_three() {
     assert!(row["error"].as_str().unwrap().contains("missing"), "{json}");
     assert_eq!(row["tls"], Value::Null, "{json}");
 }
+
+/// A CalDAV row names the TLS it was configured with, `null` over a
+/// cleartext `http` server, whether the server answered or not.
+#[test]
+fn a_caldav_check_row_names_its_tls() {
+    let home = TempDir::new().unwrap();
+
+    for (server, tls) in [
+        (
+            "https://127.0.0.1:1/dav/",
+            json!({"provider": "rustls", "crypto": null, "cert": null, "clientCert": null}),
+        ),
+        ("http://127.0.0.1:1/dav/", Value::Null),
+    ] {
+        let config = home.path().join("config.toml");
+        let toml = format!(
+            "[accounts.a]\ndefault = true\ntls.provider = \"rustls\"\ncaldav.server = \"{server}\"\n"
+        );
+        std::fs::write(&config, toml).unwrap();
+
+        let args = ["--json", "-c", config.to_str().unwrap(), "account", "check"];
+        let output = run(home.path(), &args);
+        let stdout = text(&output.stdout);
+
+        assert_eq!(output.status.code(), Some(3), "{stdout}");
+        let json: Value = serde_json::from_str(&stdout).unwrap();
+        let row = &json["accounts"][0]["backends"][0];
+        assert_eq!(row["backend"], "caldav", "{json}");
+        assert_eq!(row["tls"], tls, "{server}: {json}");
+    }
+}

@@ -8,7 +8,12 @@ use std::fmt;
 use anyhow::Result;
 use clap::Parser;
 use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
-use pimalaya_cli::{columns::Columns, printer::Printer, sanitize::text};
+use pimalaya_cli::{
+    columns::Columns,
+    error::{ItemErrors, PartialOutcome},
+    printer::Printer,
+    sanitize::text,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -60,25 +65,33 @@ pub struct SomedayCommand;
 
 impl InboxCommand {
     pub fn execute(self, printer: &mut impl Printer, mut scope: Scope) -> Result<()> {
-        printer.out(view(&mut scope, GtdView::Inbox, &[])?)
+        let output = view(&mut scope, GtdView::Inbox, &[])?;
+        let errors = !output.errors.is_empty();
+        print_listing(printer, output, errors)
     }
 }
 
 impl NextCommand {
     pub fn execute(self, printer: &mut impl Printer, mut scope: Scope) -> Result<()> {
-        printer.out(view(&mut scope, GtdView::Next, &self.categories)?)
+        let output = view(&mut scope, GtdView::Next, &self.categories)?;
+        let errors = !output.errors.is_empty();
+        print_listing(printer, output, errors)
     }
 }
 
 impl WaitingCommand {
     pub fn execute(self, printer: &mut impl Printer, mut scope: Scope) -> Result<()> {
-        printer.out(view(&mut scope, GtdView::Waiting, &[])?)
+        let output = view(&mut scope, GtdView::Waiting, &[])?;
+        let errors = !output.errors.is_empty();
+        print_listing(printer, output, errors)
     }
 }
 
 impl SomedayCommand {
     pub fn execute(self, printer: &mut impl Printer, mut scope: Scope) -> Result<()> {
-        printer.out(view(&mut scope, GtdView::Someday, &[])?)
+        let output = view(&mut scope, GtdView::Someday, &[])?;
+        let errors = !output.errors.is_empty();
+        print_listing(printer, output, errors)
     }
 }
 
@@ -136,7 +149,6 @@ pub struct GtdViewRow {
     pub tasklist: String,
     /// How many whole days a waiting task has waited, since it was last
     /// written (its `DTSTAMP`): the Waiting view alone tells it.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub waited_days: Option<i64>,
     /// The task.
     #[serde(flatten)]
@@ -158,9 +170,9 @@ pub struct GtdViewOutput {
     /// then the oldest captured; for the others, the oldest captured
     /// first.
     pub tasks: Vec<GtdViewRow>,
-    /// The accounts the listing could not reach, left out of it.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub unreached: Vec<Unreached>,
+    /// The accounts the listing could not reach, left out of it, one item
+    /// error each (`kind` `unreached`).
+    pub errors: Vec<Unreached>,
 }
 
 impl GtdViewOutput {
@@ -196,13 +208,14 @@ impl GtdViewOutput {
                     task: found.task,
                 })
                 .collect(),
-            unreached: scope.unreached().to_vec(),
+            errors: scope.unreached().to_vec(),
         }
     }
 }
 
-impl fmt::Display for GtdViewOutput {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl GtdViewOutput {
+    /// The tasks of the view as columns, its item errors aside.
+    pub fn columns(&self) -> Columns<'static> {
         let mut header = vec!["ID", "DUE", "PRIORITY", "TASKLIST"];
 
         if self.multi {
@@ -259,6 +272,38 @@ impl fmt::Display for GtdViewOutput {
             columns.push(cells);
         }
 
-        write!(f, "{columns}")
+        columns
+    }
+}
+
+impl fmt::Display for GtdViewOutput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.columns())?;
+        item_errors(&self.errors).write_after(f)
+    }
+}
+
+/// The item errors of `errors`, as a text output prints them last.
+pub fn item_errors(errors: &[Unreached]) -> ItemErrors {
+    let mut lines = ItemErrors::default();
+
+    for error in errors {
+        lines.push(&error.error);
+    }
+
+    lines
+}
+
+/// Prints `output`, then ends with the partial-outcome status when the
+/// listing left `errors` out.
+pub fn print_listing<T>(printer: &mut impl Printer, output: T, errors: bool) -> Result<()>
+where
+    T: fmt::Display + Serialize,
+{
+    printer.out(output)?;
+
+    match errors {
+        true => Err(PartialOutcome::default().into()),
+        false => Ok(()),
     }
 }

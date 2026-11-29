@@ -25,7 +25,9 @@ use crate::error::ErrorCode;
 /// Builds the command-to-schema registry consumed by `json-schema <DIR>`.
 ///
 /// Each value describes the type the command hands to the printer, and
-/// `unfog-error` the failure object every command prints instead.
+/// `unfog-item-error` an entry of the `errors` a listing spanning several
+/// accounts prints, and `unfog-error` the failure object every command
+/// prints instead.
 pub fn registry() -> JsonSchemaRegistry {
     let mut registry = JsonSchemaRegistry::new("unfog", env!("CARGO_PKG_VERSION"));
 
@@ -118,6 +120,7 @@ pub fn registry() -> JsonSchemaRegistry {
         insert!(key, crate::shared::receipt::IdReceipt);
     }
 
+    insert!("unfog-item-error", crate::scope::Unreached);
     insert!("unfog-error", ErrorReport<ErrorCode>);
 
     registry

@@ -13,8 +13,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::{
-    gtd::view::{GtdViewOutput, GtdViewRow, view_at},
-    scope::Scope,
+    gtd::view::{GtdViewOutput, GtdViewRow, item_errors, print_listing, view_at},
+    scope::{Scope, Unreached},
     shared::{item::ParkedAction, task::gtd::GtdView},
 };
 
@@ -93,7 +93,9 @@ impl ReviewCommand {
             }
         }
 
-        printer.out(ReviewOutput {
+        let errors = scope.unreached().to_vec();
+        let partial = !errors.is_empty();
+        let output = ReviewOutput {
             counts: ReviewCounts {
                 inbox: count(GtdView::Inbox),
                 next: count(GtdView::Next),
@@ -104,7 +106,10 @@ impl ReviewCommand {
             waiting_long,
             replied,
             parked,
-        })
+            errors,
+        };
+
+        print_listing(printer, output, partial)
     }
 }
 
@@ -167,6 +172,9 @@ pub struct ReviewOutput {
     /// The writes to the tasklists of the scope a pimdir store's sync
     /// parked: never applied nor pushed.
     pub parked: Vec<ReviewParked>,
+    /// The accounts the review could not reach, left out of it, one item
+    /// error each (`kind` `unreached`).
+    pub errors: Vec<Unreached>,
 }
 
 /// A parked write, with the account whose tasklist it was for.
@@ -202,7 +210,7 @@ impl fmt::Display for ReviewOutput {
 
             match view.tasks.is_empty() {
                 true => writeln!(f, "  (none)")?,
-                false => write!(f, "{view}")?,
+                false => write!(f, "{}", view.columns())?,
             }
         }
 
@@ -229,28 +237,26 @@ impl fmt::Display for ReviewOutput {
             }
         }
 
-        if self.parked.is_empty() {
-            return Ok(());
-        }
-
-        writeln!(f)?;
-        writeln!(
-            f,
-            "Parked by the sync, so never applied: see unfog pimdir status"
-        )?;
-
-        for parked in &self.parked {
-            let action = &parked.action;
+        if !self.parked.is_empty() {
+            writeln!(f)?;
             writeln!(
                 f,
-                "  {} into {} of {}: {}",
-                action.action,
-                text(&action.tasklist),
-                text(&parked.account),
-                text(&action.error)
+                "Parked by the sync, so never applied: see unfog pimdir status"
             )?;
+
+            for parked in &self.parked {
+                let action = &parked.action;
+                writeln!(
+                    f,
+                    "  {} into {} of {}: {}",
+                    action.action,
+                    text(&action.tasklist),
+                    text(&parked.account),
+                    text(&action.error)
+                )?;
+            }
         }
 
-        Ok(())
+        item_errors(&self.errors).write_after(f)
     }
 }

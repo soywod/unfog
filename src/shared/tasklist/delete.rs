@@ -7,7 +7,7 @@ use core::fmt;
 
 use anyhow::Result;
 use clap::Parser;
-use pimalaya_cli::printer::Printer;
+use pimalaya_cli::{printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -43,6 +43,6 @@ pub struct TasklistDeleteOutput {
 
 impl fmt::Display for TasklistDeleteOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Tasklist `{}` successfully deleted", self.id)
+        writeln!(f, "Tasklist `{}` successfully deleted", text(&self.id))
     }
 }

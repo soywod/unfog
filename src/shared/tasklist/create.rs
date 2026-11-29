@@ -6,7 +6,7 @@ use core::fmt;
 
 use anyhow::Result;
 use clap::Parser;
-use pimalaya_cli::printer::Printer;
+use pimalaya_cli::{printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -58,6 +58,6 @@ pub struct TasklistCreateOutput {
 
 impl fmt::Display for TasklistCreateOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Tasklist `{}` successfully created", self.id)
+        writeln!(f, "Tasklist `{}` successfully created", text(&self.id))
     }
 }

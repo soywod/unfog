@@ -12,7 +12,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::{
-    scope::Scope,
+    gtd::view::{item_errors, print_listing},
+    scope::{Scope, Unreached},
     time::{
         TimeEntryRow, collect, duration,
         entry::{TimeEntry, event, start_uid},
@@ -216,7 +217,9 @@ impl StatusCommand {
             .map(|found| TimeEntryRow::new(&scope, &found.place, &found.entry, now))
             .collect();
 
-        printer.out(StatusOutput { running })
+        let errors = scope.unreached().to_vec();
+        let partial = !errors.is_empty();
+        print_listing(printer, StatusOutput { running, errors }, partial)
     }
 }
 
@@ -227,12 +230,15 @@ pub struct StatusOutput {
     /// The running entries, one at most unless two machines started one
     /// each before a sync.
     pub running: Vec<TimeEntryRow>,
+    /// The accounts the status could not reach, left out of it, one item
+    /// error each (`kind` `unreached`).
+    pub errors: Vec<Unreached>,
 }
 
 impl fmt::Display for StatusOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.running.is_empty() {
-            return writeln!(f, "Nothing runs");
+            writeln!(f, "Nothing runs")?;
         }
 
         for entry in &self.running {
@@ -245,6 +251,6 @@ impl fmt::Display for StatusOutput {
             )?;
         }
 
-        Ok(())
+        item_errors(&self.errors).write_after(f)
     }
 }

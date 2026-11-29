@@ -7,7 +7,10 @@
 //! verbatim. unfog never rewrites bytes it was not asked to change, so what a
 //! backend stored is what a read returns.
 
+use std::str;
+
 use anyhow::Result;
+use base64_codec::codec::Base64Codec;
 use ical::component::IcalComponentKind;
 use pimalaya_cli::error::CodedError;
 use schemars::JsonSchema;
@@ -88,4 +91,49 @@ pub struct ParkedAction {
     pub created_at: String,
     /// Why the owner parked it.
     pub error: String,
+}
+
+/// iCalendar bytes as JSON carries them, never decoded lossily: the text
+/// when they are valid UTF-8, their base64 otherwise, as calendula
+/// carries an event.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemContents {
+    /// The iCalendar text, or its base64 when `encoding` is `base64`.
+    pub contents: String,
+    /// How `contents` spells the bytes: `utf-8` for the text itself,
+    /// `base64` for bytes that are not valid UTF-8.
+    pub encoding: ItemEncoding,
+}
+
+impl ItemContents {
+    /// The contents of `bytes`, no bytes the empty text.
+    pub fn of(bytes: &[u8]) -> Self {
+        let (contents, encoding) = match str::from_utf8(bytes) {
+            Ok(text) => (text.to_owned(), ItemEncoding::Utf8),
+            Err(_) => (base64(bytes), ItemEncoding::Base64),
+        };
+
+        Self { contents, encoding }
+    }
+}
+
+/// How an item's `contents` spells its bytes.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, JsonSchema)]
+pub enum ItemEncoding {
+    /// The text itself, the bytes being valid UTF-8.
+    #[default]
+    #[serde(rename = "utf-8")]
+    Utf8,
+    /// The standard base64 alphabet, padded (RFC 4648 §4), the bytes not
+    /// being valid UTF-8.
+    #[serde(rename = "base64")]
+    Base64,
+}
+
+/// The standard base64 alphabet of `bytes`, padded, an ASCII string.
+fn base64(bytes: &[u8]) -> String {
+    let mut encoded = Vec::new();
+    Base64Codec::default().encode_vec(bytes, &mut encoded);
+    String::from_utf8(encoded).unwrap_or_default()
 }

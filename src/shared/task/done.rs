@@ -8,7 +8,7 @@ use core::fmt;
 use anyhow::Result;
 use clap::Parser;
 use jiff::Timestamp;
-use pimalaya_cli::printer::Printer;
+use pimalaya_cli::{printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -103,9 +103,7 @@ pub struct TaskDoneOutput {
     done: bool,
     /// Backend-specific identifier of the updated task.
     pub id: String,
-    /// Whether the write was queued for a sync rather than made, which
-    /// only the wording tells.
-    #[serde(skip)]
+    /// Whether a sync engine applies the write later rather than now.
     pub queued: bool,
 }
 
@@ -122,7 +120,7 @@ impl fmt::Display for TaskDoneOutput {
                 "Task `{}` queued to be marked as {what} by the next sync",
                 self.id
             ),
-            false => writeln!(f, "Task `{}` marked as {what}", self.id),
+            false => writeln!(f, "Task `{}` marked as {what}", text(&self.id)),
         }
     }
 }

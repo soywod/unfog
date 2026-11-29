@@ -52,49 +52,36 @@ pub struct Task {
     /// The task's `SUMMARY`, empty when it carries none.
     pub summary: String,
     /// The task's `DESCRIPTION`.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// The task's `DTSTART`, verbatim.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<String>,
     /// The task's `DUE`, verbatim.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub due: Option<String>,
     /// The task's `STATUS` (`NEEDS-ACTION`, `IN-PROCESS`, `COMPLETED`,
     /// `CANCELLED`).
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     /// The task's `COMPLETED`, verbatim.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub completed: Option<String>,
     /// The task's `PRIORITY`, 1 (highest) to 9 (lowest), 0 undefined.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub priority: Option<i64>,
     /// The task's `PERCENT-COMPLETE`, 0 to 100.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub percent_complete: Option<i64>,
     /// The task's `CATEGORIES`, every instance flattened in order.
     pub categories: Vec<String>,
     /// The `UID` its parent `RELATED-TO` names.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     /// The task's `URL`.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// The `TRIGGER` of each of the task's alarms, as written.
     pub alarms: Vec<String>,
     /// The task's `CREATED`, verbatim: when it was captured.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub created: Option<String>,
     /// The task's `DTSTAMP`, verbatim: when it was last written.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub stamp: Option<String>,
     /// The task's `CONTACT`s: who it waits on.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub contacts: Vec<String>,
     /// The `Message-ID` of the message the task was captured from, its
     /// `ATTACH:mid:` (RFC 2392) bare of angle brackets.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub mid: Option<String>,
 }
 

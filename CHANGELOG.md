@@ -33,6 +33,8 @@ Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log bu
 - Added the backend families: `caldav discover` and `caldav calendar`, `vdir collection`, `pimdir status`.
 - Added the parked writes to `pimdir status`, counted per calendar and listed with why.
 - Added a stable error `code` to the `--json` output, a pimdir failure carrying the code the store gives it, and `json-schema`.
+- Added the family's exit statuses: 2 for a refused command line (the `usage-invalid` failure object under `--json`), 3 for a partial outcome (a failed `account check`, a listing leaving an account out).
+- Added the TLS a CalDAV account is configured with to its `account check` row.
 - Added `completion` and `manual`.
 
 ### Changed
@@ -44,6 +46,10 @@ Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log bu
 - **BREAKING**: Changed `context` to `gtd next --category`.
 - **BREAKING**: Changed a project to a plain category.
 - Changed a task id to a handle or a `UID` prefix, the short id a listing prints telling apart every task of every account.
+- **BREAKING**: Changed the JSON output to print every key, `null` when absent, and every write receipt to carry `queued`, `true` when a sync engine applies the write later.
+- **BREAKING**: Changed `task read --json` to carry `encoding` beside `contents`: the stored text, or its base64 for bytes that are not valid UTF-8, never decoded lossily.
+- **BREAKING**: Changed an account a listing spanning several could not reach (the views, `gtd review`, `worktime`, `task status`) to an `errors` entry of `kind` `unreached` and exit status 3, replacing `unreached` and its stderr warning.
+- Changed every text a server or a file provides to be defused before it reaches the terminal, the JSON keeping it exact.
 
 ### Removed
 

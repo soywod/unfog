@@ -254,9 +254,7 @@ pub struct CaptureOutput {
     /// Backend-assigned identifier of the new task: on pimdir the link
     /// id it staged.
     pub id: String,
-    /// Whether the write was queued for a sync rather than made, which
-    /// only the wording tells.
-    #[serde(skip)]
+    /// Whether a sync engine applies the write later rather than now.
     pub queued: bool,
     /// The new task's `UID`.
     pub uid: String,

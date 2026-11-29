@@ -7,13 +7,16 @@ use std::fmt;
 
 use anyhow::{Result, bail};
 use clap::Parser;
-use pimalaya_cli::printer::Printer;
+use pimalaya_cli::{
+    printer::Printer,
+    sanitize::{lines, text},
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::{
     scope::Scope,
-    shared::{arg::TasklistFilterArg, task::Task},
+    shared::{arg::TasklistFilterArg, item::ItemContents, task::Task},
 };
 
 /// Read a single task.
@@ -21,8 +24,9 @@ use crate::{
 /// Prints the task's fields, or with `--raw` the iCalendar exactly as
 /// the backend stores it.
 ///
-/// JSON output: `{"task": {...}, "contents"}`, the projection and the raw
-/// iCalendar as text.
+/// JSON output: `{"task": {...}, "contents", "encoding"}`, the projection
+/// and the stored iCalendar: its text, `encoding` `utf-8`, or its base64,
+/// `encoding` `base64`, for bytes that are not valid UTF-8.
 #[derive(Debug, Parser)]
 pub struct TaskReadCommand {
     #[command(flatten)]
@@ -43,7 +47,7 @@ impl TaskReadCommand {
             bail!("Task `{}` holds no VTODO", self.task);
         };
 
-        let contents = String::from_utf8_lossy(&item.contents).into_owned();
+        let contents = ItemContents::of(&item.contents);
 
         printer.out(TaskReadOutput {
             raw: self.raw,
@@ -61,19 +65,20 @@ pub struct TaskReadOutput {
     raw: bool,
     /// The task's fields.
     pub task: Task,
-    /// The raw iCalendar bytes, lossily decoded as UTF-8.
-    pub contents: String,
+    /// The stored iCalendar bytes, as text or base64.
+    #[serde(flatten)]
+    pub contents: ItemContents,
 }
 
 impl fmt::Display for TaskReadOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.raw {
-            return writeln!(f, "{}", self.contents.trim_end());
+            return writeln!(f, "{}", lines(self.contents.contents.trim_end()));
         }
 
         let task = &self.task;
         let mut line = |label: &str, value: Option<&str>| match value {
-            Some(value) if !value.is_empty() => writeln!(f, "{label:<12}{value}"),
+            Some(value) if !value.is_empty() => writeln!(f, "{label:<12}{}", text(value)),
             _ => Ok(()),
         };
 
@@ -100,7 +105,7 @@ impl fmt::Display for TaskReadOutput {
 
         if let Some(description) = &task.description {
             writeln!(f)?;
-            writeln!(f, "{}", description.trim_end())?;
+            writeln!(f, "{}", lines(description.trim_end()))?;
         }
 
         Ok(())

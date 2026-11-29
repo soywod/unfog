@@ -7,7 +7,7 @@ use std::fmt;
 
 use anyhow::Result;
 use clap::Parser;
-use pimalaya_cli::printer::Printer;
+use pimalaya_cli::{printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -47,8 +47,8 @@ pub struct CaldavDiscoverOutput {
 
 impl fmt::Display for CaldavDiscoverOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Principal: {}", self.principal)?;
-        writeln!(f, "Tasklist home-set: {}", self.calendar_home_set)?;
+        writeln!(f, "Principal: {}", text(&self.principal))?;
+        writeln!(f, "Tasklist home-set: {}", text(&self.calendar_home_set))?;
         Ok(())
     }
 }

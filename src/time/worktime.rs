@@ -13,7 +13,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::{
-    scope::Scope,
+    gtd::view::{item_errors, print_listing},
+    scope::{Scope, Unreached},
     shared::task::{
         find::{short_id, short_len},
         gtd::{GtdState, fold, same},
@@ -59,7 +60,9 @@ impl WorktimeCommand {
         scope: Scope,
         now: Timestamp,
     ) -> Result<()> {
-        printer.out(self.report(scope, now)?)
+        let report = self.report(scope, now)?;
+        let partial = !report.errors.is_empty();
+        print_listing(printer, report, partial)
     }
 
     /// The report at `now`.
@@ -148,6 +151,7 @@ impl WorktimeCommand {
             since: since.map(|since| since.to_string()),
             until: until.map(|until| until.to_string()),
             seconds: tasks.iter().map(|task| task.seconds).sum(),
+            errors: scope.unreached().to_vec(),
             tasks,
             categories,
         })
@@ -197,10 +201,8 @@ pub struct WorktimeCategory {
 #[serde(rename_all = "camelCase")]
 pub struct WorktimeOutput {
     /// Where the span starts, RFC 3339.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub since: Option<String>,
     /// Where it ends.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub until: Option<String>,
     /// Per task, the most time first.
     pub tasks: Vec<WorktimeTask>,
@@ -209,6 +211,9 @@ pub struct WorktimeOutput {
     pub categories: Vec<WorktimeCategory>,
     /// The time spent in all, in seconds.
     pub seconds: i64,
+    /// The accounts the report could not reach, left out of it, one item
+    /// error each (`kind` `unreached`).
+    pub errors: Vec<Unreached>,
 }
 
 impl fmt::Display for WorktimeOutput {
@@ -241,6 +246,7 @@ impl fmt::Display for WorktimeOutput {
         }
 
         writeln!(f)?;
-        writeln!(f, "Total: {}", duration(self.seconds))
+        writeln!(f, "Total: {}", duration(self.seconds))?;
+        item_errors(&self.errors).write_after(f)
     }
 }

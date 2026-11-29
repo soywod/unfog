@@ -14,7 +14,7 @@ use std::io::{IsTerminal, stdin};
 use anyhow::{Context, Result, bail};
 use clap::{ArgGroup, Parser};
 use jiff::Timestamp;
-use pimalaya_cli::{printer::Printer, prompt};
+use pimalaya_cli::{printer::Printer, prompt, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -595,11 +595,8 @@ pub struct ClarifiedTask {
     /// Whether it moved to another tasklist.
     pub moved: bool,
     /// Whether it was in that state already, and left untouched.
-    #[serde(skip_serializing_if = "core::ops::Not::not")]
     pub unchanged: bool,
-    /// Whether the write was queued for a sync rather than made, which
-    /// only the wording tells.
-    #[serde(skip)]
+    /// Whether a sync engine applies the write later rather than now.
     pub queued: bool,
 }
 
@@ -628,13 +625,17 @@ impl fmt::Display for ClarifyOutput {
             };
 
             match (task.unchanged, task.moved) {
-                (true, _) => writeln!(f, "Task `{}` is {what} already, left untouched", task.uid)?,
+                (true, _) => writeln!(
+                    f,
+                    "Task `{}` is {what} already, left untouched",
+                    text(&task.uid)
+                )?,
                 (_, true) => writeln!(
                     f,
                     "Task `{}` {what}, moved to tasklist `{}` of account `{}`{when}",
                     task.uid, task.tasklist, task.account
                 )?,
-                _ => writeln!(f, "Task `{}` {what}{when}", task.uid)?,
+                _ => writeln!(f, "Task `{}` {what}{when}", text(&task.uid))?,
             }
         }
 

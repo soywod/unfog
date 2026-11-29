@@ -6,7 +6,7 @@ use std::fmt;
 
 use anyhow::Result;
 use clap::Parser;
-use pimalaya_cli::printer::Printer;
+use pimalaya_cli::{printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -77,13 +77,13 @@ impl fmt::Display for PimdirStatusOutput {
         writeln!(f)?;
 
         match &self.account {
-            Some(account) => writeln!(f, "Reading account: {account}")?,
+            Some(account) => writeln!(f, "Reading account: {}", text(account))?,
             None => writeln!(f, "Reading account: every account in the store")?,
         }
 
         match self.accounts.as_slice() {
             [] => writeln!(f, "Grouped accounts: none")?,
-            accounts => writeln!(f, "Grouped accounts: {}", accounts.join(", "))?,
+            accounts => writeln!(f, "Grouped accounts: {}", text(&accounts.join(", ")))?,
         }
 
         writeln!(f)?;
@@ -92,7 +92,10 @@ impl fmt::Display for PimdirStatusOutput {
             write!(
                 f,
                 "  {} ({}): {}/{} items downloaded",
-                calendar.name, calendar.id, calendar.hydrated, calendar.total
+                text(&calendar.name),
+                text(&calendar.id),
+                calendar.hydrated,
+                calendar.total
             )?;
 
             if calendar.queued > 0 {
@@ -116,7 +119,11 @@ impl fmt::Display for PimdirStatusOutput {
             writeln!(
                 f,
                 "  #{} {} into {}, queued {}: {}",
-                parked.row, parked.action, parked.tasklist, parked.created_at, parked.error
+                parked.row,
+                parked.action,
+                text(&parked.tasklist),
+                parked.created_at,
+                text(&parked.error)
             )?;
         }
 

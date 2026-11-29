@@ -13,7 +13,8 @@ use std::path::PathBuf;
 
 use anyhow::{Result, anyhow, bail};
 use ical::component::IcalComponentKind;
-use log::{debug, warn};
+use log::debug;
+use pimalaya_cli::error::ItemError;
 use pimalaya_config::toml::TomlConfig;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -23,7 +24,7 @@ use crate::{
     cli::load_config,
     config::Config,
     error::{
-        ErrorCode::{TaskAmbiguous, TaskNotFound},
+        ErrorCode::{self, TaskAmbiguous, TaskNotFound},
         coded,
     },
     shared::{
@@ -51,14 +52,28 @@ pub struct Scope {
     unreached: Vec<Unreached>,
 }
 
-/// An account a listing could not reach.
+/// An account a listing could not reach, as the item error of a listing
+/// spanning several reports it: `{id, code, error, sources, kind, account}`,
+/// `id` `null` and `kind` `unreached` (pimalaya-cli output.md, Shared nouns
+/// keep one shape).
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Unreached {
+    /// The failure that left the account out.
+    #[serde(flatten)]
+    pub error: ItemError<ErrorCode>,
+    /// What failed: `unreached`, an account the listing could not reach.
+    pub kind: UnreachedKind,
     /// The account's name.
     pub account: String,
-    /// Why it could not be listed.
-    pub error: String,
+}
+
+/// The kind of an [`Unreached`] item error.
+#[derive(Clone, Copy, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum UnreachedKind {
+    /// An account the listing could not reach.
+    Unreached,
 }
 
 /// One account of a [`Scope`].
@@ -235,7 +250,7 @@ impl Scope {
     /// lookups of one command all read the same listing.
     ///
     /// An account that cannot be listed while the scope spans several is
-    /// left out, warned about and kept in [`unreached`](Self::unreached):
+    /// left out and kept in [`unreached`](Self::unreached), an item error:
     /// one dead server never hides the others. Alone, it fails.
     pub fn snapshot(&mut self) -> Result<&[Located]> {
         if self.snapshot.is_none() {
@@ -251,13 +266,14 @@ impl Scope {
                 match list(index, &mut account.client) {
                     Ok(tasks) => found.extend(tasks),
                     Err(err) if spanned > 1 => {
-                        warn!(
+                        debug!(
                             "leaving account `{}` out, it cannot be listed: {err:#}",
                             account.name
                         );
                         unreached.push(Unreached {
+                            error: ItemError::new(None, &err),
+                            kind: UnreachedKind::Unreached,
                             account: account.name.clone(),
-                            error: format!("{err:#}"),
                         });
                     }
                     Err(err) => return Err(err),
