@@ -45,7 +45,7 @@ pub struct PimdirClient {
     /// its body through its producer, under the staging lock.
     pub(crate) blobs: PimdirBlobs,
     /// The expanded store root, which a producer is opened against.
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     /// The account collections are grouped under, `None` when the store
     /// groups none.
     pub(crate) account: Option<String>,

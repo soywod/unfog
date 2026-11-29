@@ -241,16 +241,17 @@ impl fmt::Display for ReviewOutput {
             writeln!(f)?;
             writeln!(
                 f,
-                "Parked by the sync, so never applied: see unfog pimdir status"
+                "Parked by the sync, so never applied: see unfog pimdir queue list"
             )?;
 
             for parked in &self.parked {
                 let action = &parked.action;
                 writeln!(
                     f,
-                    "  {} into {} of {}: {}",
-                    action.action,
-                    text(&action.tasklist),
+                    "  {} {} into {} of {}: {}",
+                    text(&action.handle),
+                    text(&action.kind),
+                    text(&action.collection),
                     text(&parked.account),
                     text(&action.error)
                 )?;

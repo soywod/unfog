@@ -87,12 +87,14 @@ pub struct ParkedAction {
     /// The queue row: a parked write addresses no task, so its row is the
     /// only id it has.
     pub row: i64,
-    /// The tasklist the write was for.
-    pub tasklist: String,
-    /// What the write was: `add`, `update`, `remove`, and so on.
-    pub action: String,
-    /// When it was queued, RFC 3339.
-    pub created_at: String,
+    /// The row's handle, its id under the store's identity (pimdir STORAGE
+    /// §4.5), which `pimdir queue show` and `cancel` take and check.
+    pub handle: String,
+    /// The tasklist the write was for, as a queue row names it.
+    pub collection: String,
+    /// The write's kind, as the queue spells it: `add`, `update`,
+    /// `remove`, and so on.
+    pub kind: String,
     /// Why the owner parked it.
     pub error: String,
 }

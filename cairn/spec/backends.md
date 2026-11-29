@@ -55,12 +55,21 @@ A pimdir write carrying a body SHALL hand the body and the action naming it to o
 
 ### Requirement: pimdir status shows parked writes
 
-`unfog pimdir status` SHALL report, per calendar of the account, how many items it holds, how many carry a local body, how many creates are queued and how many writes the store's owner parked (pimdir STORAGE §15.2), then list each parked write of those calendars in queue order with its queue row (`row`), tasklist, action, the instant it was queued and the error that parked it.
+`unfog pimdir status` SHALL report, per calendar of the account, how many items it holds, how many carry a local body, how many creates are queued and how many writes the store's owner parked (pimdir STORAGE §15.2), then list each parked write of those calendars in queue order as calendula's status does, `{row, handle, collection, kind, error}`, and each refusal standing on a task, `{collection, itemId, source, reason, refusedAt}` (pimdir STORAGE §15.4). `gtd review` SHALL list the parked writes of its scope in that row shape, with the account.
 
 #### Scenario: A duplicate create is parked
 - GIVEN a pimdir calendar holding a task, and a second add of the same `UID` staged into it by a producer that does not refuse it
 - WHEN the store's sync drains the queue, then `unfog pimdir status` runs
 - THEN the calendar's row counts one parked write, and the list names the `add` and why it was parked
+
+### Requirement: The pimdir queue is read and retracted
+
+`unfog pimdir queue list|show|cancel` SHALL be calendula's (its backends spec, pimdir reads and retracts its queue), over the account's tasklists: `list` prints every pending row and every parked row, `-l/--tasklist` narrowing to one, a tasklist the account does not hold refused `tasklist-not-found`, each row `{row, handle, kind, collection, linkId, itemId, producer, queuedAt, attempts, unconfirmed, error, summary}` as every Pimalaya program prints a queue row, a pending row that does not decode an item error coded `action-malformed` and exit 3; `show <ROW>` prints where the row stands (`pending`, `parked`, `unconfirmed`, `applied` with the refusals on its task); `cancel <ROW>` drops it, `--yes` required with no terminal (`confirmation-required`), taking the store owner's role for the call alone (`store-owned` while a sync runs), the one owner write unfog makes. A row is named by its id or its handle, a handle of another store or incarnation refused `store-reset`, a row the account's queue does not hold `row-not-found`.
+
+#### Scenario: A queued capture retracted
+- GIVEN a task added on a pimdir account, queued for the next sync
+- WHEN `unfog pimdir queue list` runs, then `unfog pimdir queue cancel <HANDLE> --yes`
+- THEN the row lists with the link id the add returned and the task's summary, is cancelled as an `add`, and the task lists no more
 
 ### Requirement: A pimdir edit names the body it read
 

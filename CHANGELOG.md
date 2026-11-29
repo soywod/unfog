@@ -40,6 +40,7 @@ Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log bu
 - Added the capability tables: each backend declares its level (`full`, `partial`, `server`, `none`) for every capability of the unified API, a verb it does not serve refused coded `capability-missing` before anything connects, `account capability` listing them and the help of each unified leaf ending on a `Backends:` footer.
 - Added the `features` CI job: clippy and the tests over the default features, `--all-features`, no backend, each backend alone, the other TLS providers beside CalDAV and the two local backends together.
 - Added config.sample.toml on the family's shape, every line commented but `default = true`, tested variant by variant, and shipped as share/doc/unfog/config.sample.toml by the Nix package, the release archives and install.sh, where the welcome finds it.
+- Added `pimdir queue list|show|cancel`, as calendula's: every queued and parked row of the account's tasklists by its handle, where one stands, and the one way to retract a queued write before the sync applies it; `pimdir status` and `gtd review` print each parked write in the family's row, `pimdir status` the refusals standing on a task too.
 - Added `completion` and `manual`.
 
 ### Changed

@@ -141,6 +141,12 @@ pub enum ErrorCode {
     /// Several sources of the pimdir store can perform the write and none
     /// is chosen: nothing was queued.
     AmbiguousPerformer,
+    /// No pimdir queue row of the account has the id given: nothing was
+    /// read or cancelled.
+    RowNotFound,
+    /// The command asks to confirm, and no terminal can answer: pass
+    /// `--yes`. Nothing was done.
+    ConfirmationRequired,
 }
 
 /// The pimdir codes unfog relays, by io-pimdir's spelling, which
@@ -223,6 +229,13 @@ pub fn backend_not_built(backend: &str, built: &[&str]) -> Error {
     }
 
     coded(ErrorCode::BackendNotBuilt, message)
+}
+
+/// A failure of the pimdir store as [`pimdir`] reports it, under
+/// `context`, the outermost message.
+#[cfg(feature = "pimdir")]
+pub fn store_error(err: PimdirError, context: impl std::fmt::Display) -> Error {
+    pimdir(err).context(context.to_string())
 }
 
 /// A failure under `code`, its message `message`.

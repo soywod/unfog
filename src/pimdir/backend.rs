@@ -53,7 +53,7 @@ use crate::{
     error::{self, ErrorCode, coded},
     pimdir::{
         client::PimdirClient,
-        status::{PimdirCalendarStatus, PimdirStatusOutput},
+        status::{PimdirCalendarStatus, PimdirRefusedStatus, PimdirStatusOutput},
     },
     shared::{
         ical::holds_kind,
@@ -76,7 +76,10 @@ const SCAN_BATCH: usize = 7;
 
 /// The shared-API glue over a pimdir store.
 pub struct PimdirBackend {
-    client: PimdirClient,
+    pub(crate) client: PimdirClient,
+    /// The account the backend reads for, as the configuration names it,
+    /// empty when built from a bare store configuration.
+    pub name: String,
 }
 
 impl PimdirBackend {
@@ -84,6 +87,7 @@ impl PimdirBackend {
     pub fn new(config: PimdirConfig) -> Result<Self> {
         Ok(Self {
             client: PimdirClient::new(config)?,
+            name: String::new(),
         })
     }
 
@@ -100,7 +104,9 @@ impl PimdirBackend {
             .take()
             .ok_or_else(|| anyhow!("pimdir configuration is missing for account `{name}`"))?;
 
-        Self::new(pimdir_config)
+        let mut backend = Self::new(pimdir_config)?;
+        backend.name = name;
+        Ok(backend)
     }
 
     /// Lists the calendar collections that take tasks.
@@ -478,6 +484,7 @@ impl PimdirBackend {
         let accounts = self.client.reader.list_accounts().map_err(error::pimdir)?;
         let parked = self.parked()?;
         let mut calendars = Vec::new();
+        let mut refused = Vec::new();
 
         for collection in self.calendar_collections()? {
             let (mut total, mut hydrated) = (0, 0);
@@ -486,6 +493,19 @@ impl PimdirBackend {
                 hydrated += usize::from(item.object.is_some());
                 Ok(ControlFlow::Continue(()))
             })?;
+            let refusals = self
+                .client
+                .reader
+                .refusals(&collection.id)
+                .map_err(error::pimdir)?;
+            refused.extend(refusals.into_iter().map(|row| PimdirRefusedStatus {
+                collection: collection.id.clone(),
+                item_id: row.seq.to_string(),
+                source: row.source,
+                reason: row.reason,
+                refused_at: row.refused_at,
+            }));
+
             let queued = self
                 .client
                 .reader
@@ -493,7 +513,7 @@ impl PimdirBackend {
                 .map_err(error::pimdir)?;
             let parked_here = parked
                 .iter()
-                .filter(|parked| parked.tasklist == collection.id)
+                .filter(|parked| parked.collection == collection.id)
                 .count();
 
             calendars.push(PimdirCalendarStatus {
@@ -517,12 +537,14 @@ impl PimdirBackend {
             accounts,
             calendars,
             parked,
+            refused,
         })
     }
 
     /// The writes to this account's calendars the store's owner parked
     /// (pimdir STORAGE §15.2), in queue order.
     pub fn parked(&self) -> Result<Vec<ParkedAction>> {
+        let identity = self.store_identity()?;
         let ids: Vec<String> = self
             .calendar_collections()?
             .into_iter()
@@ -538,9 +560,9 @@ impl PimdirBackend {
             .filter(|parked| ids.contains(&parked.collection))
             .map(|parked| ParkedAction {
                 row: parked.id,
-                tasklist: parked.collection,
-                action: parked.action,
-                created_at: parked.created_at,
+                handle: crate::pimdir::queue::handle(&identity, parked.id),
+                collection: parked.collection,
+                kind: parked.action,
                 error: parked.error,
             })
             .collect())
@@ -552,7 +574,7 @@ impl PimdirBackend {
     /// (pimdir STORAGE §9.2), and without the local time collection another
     /// consumer of pimdir conventions/gtd.md §2 may keep, which holds time
     /// entries, never tasks.
-    fn calendar_collections(&self) -> Result<Vec<PimdirCollection>> {
+    pub(crate) fn calendar_collections(&self) -> Result<Vec<PimdirCollection>> {
         let collections = match self.client.account.as_deref() {
             Some(account) => self
                 .client
@@ -574,7 +596,7 @@ impl PimdirBackend {
     /// The read seam answers an unknown collection with an empty page
     /// and the queue takes any name, so a typo in `-l` would read as an
     /// empty calendar and stage into one nothing ever applies.
-    fn known_collection(&self, tasklist_id: &str) -> Result<()> {
+    pub(crate) fn known_collection(&self, tasklist_id: &str) -> Result<()> {
         let mut ids: Vec<String> = self
             .calendar_collections()?
             .into_iter()
@@ -719,7 +741,7 @@ impl PimdirBackend {
     ///
     /// Anything non-numeric is the internal link id or a mistyped
     /// value, and saying so beats a lookup that silently finds nothing.
-    fn item(&self, tasklist_id: &str, item_id: &str) -> Result<PimdirItem> {
+    pub(crate) fn item(&self, tasklist_id: &str, item_id: &str) -> Result<PimdirItem> {
         let seq = item_id.parse::<i64>().map_err(|_| {
             anyhow!("Invalid pimdir item id `{item_id}`: expected the number a listing showed")
         })?;
@@ -1348,10 +1370,12 @@ mod tests {
         let status = backend.status().unwrap();
         assert_eq!(status.calendars[0].parked, 1);
         assert_eq!(status.parked.len(), 1);
-        assert_eq!(status.parked[0].tasklist, "cal");
-        assert_eq!(status.parked[0].action, "add");
+        assert_eq!(status.parked[0].collection, "cal");
+        assert_eq!(status.parked[0].kind, "add");
         assert!(!status.parked[0].error.is_empty());
-        assert!(status.to_string().contains("1 parked"), "{status}");
+        let text = status.to_string();
+        assert!(text.contains("Parked by the store's owner"), "{text}");
+        assert!(text.contains(&status.parked[0].handle), "{text}");
     }
 
     /// A create naming a `UID` the calendar holds, live or queued, is
@@ -1552,7 +1576,7 @@ mod tests {
         );
         let status = backend.status().unwrap();
         assert_eq!(status.parked.len(), 1, "{status}");
-        assert_eq!(status.parked[0].action, "update");
+        assert_eq!(status.parked[0].kind, "update");
         assert!(status.parked[0].error.contains(&etag), "{status}");
     }
 

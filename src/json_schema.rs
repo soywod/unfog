@@ -109,6 +109,21 @@ pub fn registry() -> JsonSchemaRegistry {
         "unfog-pimdir-status",
         crate::pimdir::status::PimdirStatusOutput
     );
+    #[cfg(feature = "pimdir")]
+    insert!(
+        "unfog-pimdir-queue-list",
+        crate::pimdir::queue::list::PimdirQueueListOutput
+    );
+    #[cfg(feature = "pimdir")]
+    insert!(
+        "unfog-pimdir-queue-show",
+        crate::pimdir::queue::show::PimdirQueueShowOutput
+    );
+    #[cfg(feature = "pimdir")]
+    insert!(
+        "unfog-pimdir-queue-cancel",
+        crate::pimdir::queue::cancel::PimdirQueueCancelOutput
+    );
 
     #[cfg(feature = "vdir")]
     insert!(

@@ -79,9 +79,9 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 
 ## 7. pimdir-reads-and-retracts-its-queue
 
-- [ ] `pimdir queue list|show|cancel` copied from calendula's src/pimdir, the label `summary`, `-l/--tasklist`
-- [ ] `pimdir status`: handles, `collection`, `refused`; `ParkedAction` replaced by the family row, in `gtd review` too
-- [ ] tests/pimdir_queue.rs
+- [x] `pimdir queue list|show|cancel` copied from calendula's src/pimdir, the label `summary`, `-l/--tasklist`
+- [x] `pimdir status`: handles, `collection`, `refused`; `ParkedAction` replaced by the family row, in `gtd review` too
+- [x] tests/pimdir_queue.rs
 
 ## 8. the-shared-repl-and-mcp
 

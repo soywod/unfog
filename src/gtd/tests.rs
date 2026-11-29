@@ -792,8 +792,14 @@ mod pimdir {
         let parked = printer.last()["parked"].as_array().unwrap().clone();
         assert_eq!(parked.len(), 1, "{parked:?}");
         assert_eq!(parked[0]["account"], "personal");
-        assert_eq!(parked[0]["tasklist"], "cal");
-        assert_eq!(parked[0]["action"], "add");
+        assert_eq!(parked[0]["collection"], "cal");
+        assert_eq!(parked[0]["kind"], "add");
+        assert!(
+            parked[0]["handle"]
+                .as_str()
+                .unwrap()
+                .ends_with(&format!(".{}", parked[0]["row"]))
+        );
         assert!(parked[0]["row"].is_i64(), "{parked:?}");
     }
 

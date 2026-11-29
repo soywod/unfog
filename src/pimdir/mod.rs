@@ -24,4 +24,5 @@
 pub mod backend;
 pub mod cli;
 pub mod client;
+pub mod queue;
 pub mod status;

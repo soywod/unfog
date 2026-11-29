@@ -19,7 +19,7 @@ unfog SHALL read and write VTODO components (RFC 5545 3.6.2) for tasks. A task l
 
 ### Requirement: The command tree
 
-The command tree SHALL be split into the `gtd` family (spec/gtd.md), the unified API (`tasklist`, `task` with its `start`, `stop` and `status`, `worktime`, `import`, spec/time.md for the time verbs), the backend families (`caldav`, `vdir`, `pimdir`, each behind its own cargo feature), and the meta commands (`account`, `completion`, `manual`, `json-schema`), in that order. Commands SHALL be singular, each plural a hidden alias. `task add` SHALL create a task, `task create` a hidden alias of it; `tasklist create` keeps its verb, as the family's `calendar create`. The `caldav` family SHALL name each command after its method, as calendula's: `discover`, `propfind` (hidden aliases `list` and `ls`), `mkcalendar` (hidden alias `create`) and `rmcol`. The unified API SHALL be the union of what the backends serve, each capability declared per backend (capabilities); a verb whose result differs on one backend SHALL live in that backend's family. A bare `unfog` SHALL print the help.
+The command tree SHALL be split into the `gtd` family (spec/gtd.md), the unified API (`tasklist`, `task` with its `start`, `stop` and `status`, `worktime`, `import`, spec/time.md for the time verbs), the backend families (`caldav`, `vdir`, `pimdir` (`status`, `queue list|show|cancel`), each behind its own cargo feature), and the meta commands (`account`, `completion`, `manual`, `json-schema`), in that order. Commands SHALL be singular, each plural a hidden alias. `task add` SHALL create a task, `task create` a hidden alias of it; `tasklist create` keeps its verb, as the family's `calendar create`. The `caldav` family SHALL name each command after its method, as calendula's: `discover`, `propfind` (hidden aliases `list` and `ls`), `mkcalendar` (hidden alias `create`) and `rmcol`. The unified API SHALL be the union of what the backends serve, each capability declared per backend (capabilities); a verb whose result differs on one backend SHALL live in that backend's family. A bare `unfog` SHALL print the help.
 
 1.x's `context` SHALL have no command of its own: `gtd next --category` replaces it.
 
@@ -153,6 +153,8 @@ A failure a caller is expected to act on SHALL carry a stable kebab-case code, f
 | `account-missing`, `account-default-missing`, `account-default-several` | the account cannot be resolved (config) |
 | `backend-not-built` | the account's first block, or the one `-b` names, is of a backend this build leaves out (backends) |
 | `capability-missing` | the backend the command runs against declares the verb or a flag given `none` (Capabilities) |
+| `row-not-found` | no pimdir queue row of the account has the id or handle given (backends, The pimdir queue is read and retracted) |
+| `confirmation-required` | `pimdir queue cancel` with no terminal to ask and no `--yes` |
 | `task-not-found` | no task of the scope has that handle or `UID` prefix, the accounts unreached named when some were; a pimdir item id naming no item |
 | `task-ambiguous` | a `UID` prefix names several tasks, the message naming them |
 | `task-invalid` | a source or a task to edit holds no VTODO, or several that are not one recurring task |
