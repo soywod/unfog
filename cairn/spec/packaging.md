@@ -32,3 +32,7 @@ Dependencies SHALL name released versions; a `[patch.crates-io]` entry is allowe
 ### Requirement: The unit tests open no socket
 
 `cargo test --bins`, the tests a package build runs, SHALL bind and connect nothing, loopback included, on the path they pass by; they SHALL pass in a network namespace with no interface up (`unshare -rn`). A test needing a socket SHALL live under tests/: tests/scope.rs reaches a refused loopback port for a dead CalDAV account, tests/caldav.rs a CalDAV server (tests/radicale.sh locally), ignored by default.
+
+### Requirement: The sample ships beside the binary
+
+The Nix package SHALL install config.sample.toml as share/doc/unfog/config.sample.toml, the release archives SHALL carry it with the share/ of the build they come from, and install.sh SHALL copy it to the same path under its prefix when the downloaded archive holds it, so the first-run welcome copies it rather than downloading it (config, A missing configuration meets a person with the welcome).

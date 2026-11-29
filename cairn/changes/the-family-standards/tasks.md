@@ -91,9 +91,9 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 
 ## 9. the-sample-is-tested-and-shipped
 
-- [ ] config.sample.toml on Himalaya's shape
-- [ ] `the_sample_configuration_parses_with_each_variant`
-- [ ] package.nix and install.sh install share/doc/unfog/config.sample.toml
+- [x] config.sample.toml on Himalaya's shape
+- [x] `the_sample_configuration_parses_with_each_variant`
+- [x] package.nix and install.sh install share/doc/unfog/config.sample.toml
 
 ## 10. every-feature-set-builds-clean
 

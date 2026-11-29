@@ -1,39 +1,65 @@
-#!/bin/bash
+#!/bin/sh
 
-get_os () {
-  if [[ "$OSTYPE" == "linux-gnu" ]]; then
-    echo "linux"
-  elif [[ "$OSTYPE" == "freebsd"* ]]; then
-    echo "linux"
-  elif [[ "$OSTYPE" == "darwin"* ]]; then
-    echo "macos"
-  elif [[ "$OSTYPE" == "cygwin" ]]; then
-    echo "windows"
-  elif [[ "$OSTYPE" == "msys" ]]; then
-    echo "windows"
-  elif [[ "$OSTYPE" == "win32" ]]; then
-    echo "windows"
-  else
-    return -1
-  fi
+set -eu
+
+die() {
+    printf '%s\n' "$1" >&2
+    exit "${2-1}"
 }
 
-OS=`get_os`
+DESTDIR="${DESTDIR:-}"
+PREFIX="${PREFIX:-"$DESTDIR/usr/local"}"
+RELEASES_URL="https://github.com/pimalaya/unfog/releases"
 
-cd /tmp
-echo "Downloading latest ${OS} release..."
-curl -sLo unfog.tar.gz "https://github.com/soywod/unfog/releases/latest/download/unfog-${OS}.tar.gz"
-echo "Installing binaries..."
-tar -xzf unfog.tar.gz
-rm unfog.tar.gz
-chmod u+x unfog*
-sudo mv unfog* /usr/local/bin/
+binary=unfog
+system=$(uname -s | tr [:upper:] [:lower:])
+machine=$(uname -m | tr [:upper:] [:lower:])
 
-if [ -d /etc/bash_completion.d/ ]; then
-  echo "Installing bash completion..."
-  unfog --bash-completion-script `which unfog` > unfog.bash
-  sudo mv unfog.bash /etc/bash_completion.d/
-  source /etc/bash_completion.d/unfog.bash
+case $system in
+    msys*|mingw*|cygwin*|win*)
+	target=x86_64-windows
+	binary=unfog.exe;;
+
+    linux|freebsd)
+	case $machine in
+	    x86_64) target=x86_64-linux;;
+	    x86|i386|i686) target=i686-linux;;
+	    arm64|aarch64) target=aarch64-linux;;
+	    armv6l) target=armv6l-linux;;
+	    armv7l) target=armv7l-linux;;
+	    *) die "Unsupported machine $machine for system $system";;
+	esac;;
+
+    darwin)
+	case $machine in
+	    x86_64) target=x86_64-darwin;;
+	    arm64|aarch64) target=aarch64-darwin;;
+	    *) die "Unsupported machine $machine for system $system";;
+	esac;;
+
+    *)
+	die "Unsupported system $system";;
+esac
+
+tmpdir=$(mktemp -d) || die "Cannot create temporary directory"
+trap "rm -rf $tmpdir" EXIT
+
+echo "Downloading latest $system release…"
+curl -fsSLo "$tmpdir/unfog.tgz" \
+     "$RELEASES_URL/latest/download/unfog.$target.tgz"
+
+echo "Installing binary…"
+tar -xzf "$tmpdir/unfog.tgz" -C "$tmpdir"
+
+mkdir -p "$PREFIX/bin"
+cp -f -- "$tmpdir/$binary" "$PREFIX/bin/$binary"
+
+sample=share/doc/unfog/config.sample.toml
+
+if [ -f "$tmpdir/$sample" ]; then
+    echo "Installing sample configuration…"
+    mkdir -p "$PREFIX/share/doc/unfog"
+    cp -f -- "$tmpdir/$sample" "$PREFIX/$sample"
 fi
 
-echo "Unfog v$(unfog version) installed!"
+die "$("$PREFIX/bin/$binary" --version) installed!" 0

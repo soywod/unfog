@@ -39,6 +39,7 @@ Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log bu
 - Added the `backend-not-built` refusal: `-b auto` stops on the block of a backend the build leaves out rather than passing it over, naming the cargo feature and the account's built backend, an account of a listing spanning several kept as an item error; `-b` lists every backend unfog knows and refuses one the build leaves out naming its feature.
 - Added the capability tables: each backend declares its level (`full`, `partial`, `server`, `none`) for every capability of the unified API, a verb it does not serve refused coded `capability-missing` before anything connects, `account capability` listing them and the help of each unified leaf ending on a `Backends:` footer.
 - Added the `features` CI job: clippy and the tests over the default features, `--all-features`, no backend, each backend alone, the other TLS providers beside CalDAV and the two local backends together.
+- Added config.sample.toml on the family's shape, every line commented but `default = true`, tested variant by variant, and shipped as share/doc/unfog/config.sample.toml by the Nix package, the release archives and install.sh, where the welcome finds it.
 - Added `completion` and `manual`.
 
 ### Changed
@@ -54,6 +55,7 @@ Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log bu
 - **BREAKING**: Changed `task read --json` to carry `encoding` beside `contents`: the stored text, or its base64 for bytes that are not valid UTF-8, never decoded lossily.
 - **BREAKING**: Changed an account a listing spanning several could not reach (the views, `gtd review`, `worktime`, `task status`) to an `errors` entry of `kind` `unreached` and exit status 3, replacing `unreached` and its stderr warning.
 - Changed every text a server or a file provides to be defused before it reaches the terminal, the JSON keeping it exact.
+- Changed install.sh to the family's POSIX one: `PREFIX` and `DESTDIR`, the archive of the machine's target, the sample beside the binary.
 
 ### Removed
 

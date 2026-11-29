@@ -30,6 +30,15 @@ When no configuration exists and stderr is a terminal with `--json` off, every c
 - WHEN `unfog -c <PATH> gtd inbox` runs
 - THEN it exits 1 naming that path and the sample, and prints no welcome
 
+### Requirement: One sample configuration, tested and shipped
+
+The repository SHALL ship config.sample.toml on the shape calendula's config.md states: one `[accounts.example]` table, dotted keys, every line commented but `default = true`, one tab-aligned note per key, the other values a key takes in brackets at the end of its note, a failing `exit 127` for every secret command, no provider section. The test suite SHALL parse it through the loader `-c` uses, as written then once per rank with every line uncommented, each key set in turn to each value its note lists, a paragraph setting the keys of the table above it (`caldav.auth.bearer` after `caldav.auth.basic`) replacing it from the second rank, every variant declaring the vdir, pimdir and CalDAV blocks: a key renamed in the types and not in the sample fails it (`the_sample_configuration_parses_with_each_variant`).
+
+#### Scenario: A key renamed in the types
+- GIVEN a commented line of the sample naming a key the types no longer read
+- WHEN the test suite runs
+- THEN the variant uncommenting it fails naming the key
+
 ### Requirement: Account resolution failures name what is missing
 
 A command running on one account SHALL resolve it through pimalaya-config's `TomlConfig::load` and `take_account`: the account `-a` names, `default` being a name like any other, else the one marked `default = true`. An unknown name SHALL fail coded `account-missing` listing the accounts, no default `account-default-missing`, several defaults, the layers merged, `account-default-several` naming them sorted.
