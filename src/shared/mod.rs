@@ -12,7 +12,6 @@ pub mod client;
 pub mod composer;
 pub mod ical;
 pub mod item;
-#[cfg(any(feature = "caldav", feature = "vdir"))]
 pub mod receipt;
 pub mod task;
 pub mod tasklist;

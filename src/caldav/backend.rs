@@ -19,7 +19,10 @@ use ical::{
 };
 use io_webdav::{
     client::{WebdavClientStd, WebdavClientStdError},
-    rfc4791::{calendar::CaldavCalendar, item::CaldavItemEntry},
+    rfc4791::{
+        calendar::{CaldavCalendar, CaldavCalendarPatch},
+        item::CaldavItemEntry,
+    },
     rfc4918::send::WebdavSendError,
 };
 use log::{debug, warn};
@@ -33,7 +36,7 @@ use crate::{
         client::paginate,
         ical::holds_kind,
         item::{TaskItem, TaskItemQuery},
-        tasklist::Tasklist,
+        tasklist::{Tasklist, TasklistDiff},
     },
 };
 
@@ -98,6 +101,37 @@ impl CaldavBackend {
 
         self.client.create_calendar(&calendar)?;
         Ok(id.to_owned())
+    }
+
+    /// Patches the calendar `id` with `diff` in a PROPPATCH (RFC 4918
+    /// §9.2), the colour in one of its own first: a server refusing the
+    /// Apple colour property fails that one alone, nothing else written.
+    pub fn update_tasklist(&mut self, id: &str, diff: TasklistDiff) -> Result<()> {
+        if let Some(color) = diff.color {
+            let colour = CaldavCalendarPatch {
+                id: id.to_owned(),
+                color: Some(color),
+                ..Default::default()
+            };
+
+            self.client.update_calendar(&colour).with_context(|| {
+                format!("Write the colour of tasklist `{id}`, nothing else written")
+            })?;
+        }
+
+        let rest = CaldavCalendarPatch {
+            id: id.to_owned(),
+            display_name: diff.name.map(Some),
+            description: diff.description,
+            ..Default::default()
+        };
+
+        if rest.display_name.is_some() || rest.description.is_some() {
+            self.client.update_calendar(&rest)?;
+        }
+
+        self.listed = None;
+        Ok(())
     }
 
     /// Deletes a calendar collection and everything inside it.

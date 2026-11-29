@@ -1,6 +1,6 @@
-//! # CalDAV calendar create
+//! # CalDAV MKCALENDAR
 //!
-//! The `unfog caldav create` command, issuing MKCALENDAR under the
+//! The `unfog caldav mkcalendar` command, issuing MKCALENDAR under the
 //! resolved calendar home-set.
 
 use anyhow::Result;
@@ -14,7 +14,7 @@ use crate::{caldav::client::CaldavClient, shared::receipt::IdReceipt};
 ///
 /// JSON output: `{"id"}`.
 #[derive(Debug, Parser)]
-pub struct CaldavCalendarCreateCommand {
+pub struct CaldavMkcalendarCommand {
     /// Tasklist identifier (last path segment of the calendar URL).
     #[arg(value_name = "ID")]
     pub id: String,
@@ -44,7 +44,7 @@ pub struct CaldavCalendarCreateCommand {
     pub tz: Option<String>,
 }
 
-impl CaldavCalendarCreateCommand {
+impl CaldavMkcalendarCommand {
     pub fn execute(self, printer: &mut impl Printer, mut client: CaldavClient) -> Result<()> {
         let calendar = CaldavCalendar {
             id: self.id.clone(),

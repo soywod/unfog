@@ -1,6 +1,6 @@
-//! # Task create
+//! # Task add
 //!
-//! The `task create` command, storing one VTODO into the selected
+//! The `task add` command, storing one VTODO into the selected
 //! tasklist, from an iCalendar source, from field flags, from the
 //! composer, or from any combination of the three.
 
@@ -21,13 +21,13 @@ use crate::shared::{
     task::fields::{TaskFieldsArgs, one_vtodo, revise},
 };
 
-/// Create a new task.
+/// Add a new task.
 ///
 /// The source, the field flags and `-i` stack: the source is the task to
 /// start from, the flags set the properties they name on it, and `-i`
 /// opens the result in the composer. With no source the task is minted
 /// fresh, carrying nothing but a `UID` and a `DTSTAMP`:
-/// `unfog task create --summary "Buy milk" --due 2026-10-30`.
+/// `unfog task add --summary "Buy milk" --due 2026-10-30`.
 ///
 /// A task built from flags alone is checked before it is written; a
 /// source goes to the backend as written, its `DTSTAMP` set to the time
@@ -104,7 +104,7 @@ impl TaskCreateCommand {
     }
 }
 
-/// What `task create` prints, which is whether it wrote anything.
+/// What `task add` prints, which is whether it wrote anything.
 ///
 /// Untagged, so the write serializes exactly as it would on its own. The
 /// second shape is reachable through `-i` alone, which `--json` refuses

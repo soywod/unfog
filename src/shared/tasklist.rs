@@ -12,6 +12,7 @@ pub mod cli;
 pub mod create;
 pub mod delete;
 pub mod list;
+pub mod update;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -37,4 +38,16 @@ pub struct Tasklist {
     /// backend states it; `false` where the backend does not say.
     #[serde(default)]
     pub default: bool,
+}
+
+/// The fields `tasklist update` changes, each `None` to leave it as it
+/// is, and the optional ones `Some(None)` to clear it.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct TasklistDiff {
+    /// The new display name.
+    pub name: Option<String>,
+    /// The new description, or `Some(None)` to clear it.
+    pub description: Option<Option<String>>,
+    /// The new colour, or `Some(None)` to clear it.
+    pub color: Option<Option<String>>,
 }

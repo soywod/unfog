@@ -11,6 +11,7 @@ use crate::shared::{
     client::TaskClient,
     tasklist::{
         create::TasklistCreateCommand, delete::TasklistDeleteCommand, list::TasklistListCommand,
+        update::TasklistUpdateCommand,
     },
 };
 
@@ -20,6 +21,7 @@ pub enum TasklistCommand {
     #[command(visible_alias = "ls")]
     List(TasklistListCommand),
     Create(TasklistCreateCommand),
+    Update(TasklistUpdateCommand),
     Delete(TasklistDeleteCommand),
 }
 
@@ -28,6 +30,7 @@ impl TasklistCommand {
         match self {
             Self::List(cmd) => cmd.execute(printer, client),
             Self::Create(cmd) => cmd.execute(printer, client),
+            Self::Update(cmd) => cmd.execute(printer, client),
             Self::Delete(cmd) => cmd.execute(printer, client),
         }
     }

@@ -1,6 +1,6 @@
-//! # CalDAV calendar delete
+//! # CalDAV RMCOL
 //!
-//! The `unfog caldav delete` command, removing one calendar
+//! The `unfog caldav rmcol` command, removing one calendar
 //! collection from the server.
 
 use anyhow::Result;
@@ -15,13 +15,13 @@ use crate::{caldav::client::CaldavClient, shared::receipt::IdReceipt};
 ///
 /// JSON output: `{"id"}`.
 #[derive(Debug, Parser)]
-pub struct CaldavCalendarDeleteCommand {
+pub struct CaldavRmcolCommand {
     /// Tasklist identifier (last path segment of the calendar URL).
     #[arg(value_name = "ID")]
     pub id: String,
 }
 
-impl CaldavCalendarDeleteCommand {
+impl CaldavRmcolCommand {
     pub fn execute(self, printer: &mut impl Printer, mut client: CaldavClient) -> Result<()> {
         client.delete_calendar(&self.id)?;
 

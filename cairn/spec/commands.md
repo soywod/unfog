@@ -19,13 +19,13 @@ unfog SHALL read and write VTODO components (RFC 5545 3.6.2) for tasks. A task l
 
 ### Requirement: The command tree
 
-The command tree SHALL be split into the `gtd` family (spec/gtd.md), the shared API (`tasklist`, `task` with its `start`, `stop` and `status`, `worktime`, `import`, spec/time.md for the time verbs), the backend families (`caldav`, `vdir`, `pimdir`, each behind its own cargo feature), and the meta commands (`account`, `completion`, `manual`, `json-schema`), in that order. Commands SHALL be singular, each plural a hidden alias. The shared API SHALL expose only operations every compiled backend serves identically; a concept one backend lacks SHALL live in that backend's family. A bare `unfog` SHALL print the help.
+The command tree SHALL be split into the `gtd` family (spec/gtd.md), the shared API (`tasklist`, `task` with its `start`, `stop` and `status`, `worktime`, `import`, spec/time.md for the time verbs), the backend families (`caldav`, `vdir`, `pimdir`, each behind its own cargo feature), and the meta commands (`account`, `completion`, `manual`, `json-schema`), in that order. Commands SHALL be singular, each plural a hidden alias. `task add` SHALL create a task, `task create` a hidden alias of it; `tasklist create` keeps its verb, as the family's `calendar create`. The `caldav` family SHALL name each command after its method, as calendula's: `discover`, `propfind` (hidden aliases `list` and `ls`), `mkcalendar` (hidden alias `create`) and `rmcol`. The shared API SHALL expose only operations every compiled backend serves identically; a concept one backend lacks SHALL live in that backend's family. A bare `unfog` SHALL print the help.
 
 1.x's `context` SHALL have no command of its own: `gtd next --category` replaces it.
 
 ### Requirement: Tasklists
 
-`tasklist list` SHALL list the collections of the account that can hold VTODOs, `tasklist create <ID> <NAME>` SHALL create one, and `tasklist delete <ID>` SHALL delete one with every task it holds. On CalDAV a tasklist SHALL be created as a calendar whose `supported-calendar-component-set` holds `VTODO` alone, and `tasklist list` SHALL leave out a calendar whose set does not take `VTODO`. A create naming a tasklist the account lists already SHALL be refused coded `tasklist-duplicate` before anything is written, on every backend.
+`tasklist list` SHALL list the collections of the account that can hold VTODOs, `tasklist create <ID> <NAME>` SHALL create one, `tasklist update <ID>` SHALL change its name, description or colour (`-n/--name`, `-d/--description`, `--color`, each flag its own field, an empty value clearing an optional one, an omitted one left as it is), and `tasklist delete <ID>` SHALL delete one with every task it holds. An update naming a tasklist the account does not list SHALL be refused coded `tasklist-not-found` before anything is written. A pimdir store SHALL refuse the three writes coded `unsupported`, naming the sync as the way out: its collections come from the sync engine filling it. On CalDAV a tasklist SHALL be created as a calendar whose `supported-calendar-component-set` holds `VTODO` alone, and `tasklist list` SHALL leave out a calendar whose set does not take `VTODO`. A create naming a tasklist the account lists already SHALL be refused coded `tasklist-duplicate` before anything is written, on every backend.
 
 A command creating a task SHALL take its tasklist from `-l/--tasklist`, else from the account's `tasklist.default`, else refuse. A command taking a task SHALL find it across every account and tasklist (spec/gtd.md, The views span every account), `-l` narrowing it to one tasklist.
 
@@ -65,7 +65,7 @@ Every command taking a task SHALL accept the backend's handle of its item, or a 
 
 ### Requirement: A source, the field flags and the composer stack
 
-`task create` and `task update` SHALL take an iCalendar source (a path, raw contents or `-` for stdin), the field flags and `-i/--interactive`, applied in that order: the source is the base, the flags set the properties they name on it, and the composer edits the result. With no source, `create` SHALL mint a VTODO carrying a fresh `UID` and a `DTSTAMP`, and `update` SHALL read the stored task and send the entity tag it read as `If-Match`. A command given none of the three SHALL be refused. A source SHALL hold one VTODO, or the VTODOs of one recurring task, a source holding anything else refused coded `task-invalid` before anything is written: one resource holds one task (RFC 4791 4.1).
+`task add` and `task update` SHALL take an iCalendar source (a path, raw contents or `-` for stdin), the field flags and `-i/--interactive`, applied in that order: the source is the base, the flags set the properties they name on it, and the composer edits the result. With no source, `create` SHALL mint a VTODO carrying a fresh `UID` and a `DTSTAMP`, and `update` SHALL read the stored task and send the entity tag it read as `If-Match`. A command given none of the three SHALL be refused. A source SHALL hold one VTODO, or the VTODOs of one recurring task, a source holding anything else refused coded `task-invalid` before anything is written: one resource holds one task (RFC 4791 4.1).
 
 A write SHALL set the task's `DTSTAMP` to the instant of the write, and its `LAST-MODIFIED` too where it carries one.
 
@@ -169,7 +169,7 @@ A failure io-pimdir reports SHALL carry under `--json` the code io-pimdir gives 
 
 #### Scenario: A create of a held UID
 - GIVEN a pimdir calendar holding a task, its body downloaded or not
-- WHEN `unfog task create --json` stages a task carrying that task's `UID`
+- WHEN `unfog task add --json` stages a task carrying that task's `UID`
 - THEN the command fails with the code `item-duplicate`, and the queue holds nothing new
 
 #### Scenario: A store a draft wrote
@@ -179,7 +179,7 @@ A failure io-pimdir reports SHALL carry under `--json` the code io-pimdir gives 
 
 ### Requirement: A queued write says so
 
-Every task listed (a listing, a view, `task read`) SHALL carry `queued`: true for a pimdir create a sync has not applied yet, its `id` then `null`, false otherwise. This is unfog's one departure from the family, where a queued creation shows in `pimdir queue list` alone: a capture SHALL show in the Inbox at once. Every write's receipt (`task create`, `task update`, `task done`, `task undone`, `task delete`, `gtd capture`, `gtd clarify`) SHALL carry `queued` on every backend, `true` when a sync engine applies the write later, and its text SHALL then say it is queued for the next sync. A create SHALL return as `id` the link id it staged (pimdir STORAGE Annex A.3), never a placeholder.
+Every task listed (a listing, a view, `task read`) SHALL carry `queued`: true for a pimdir create a sync has not applied yet, its `id` then `null`, false otherwise. This is unfog's one departure from the family, where a queued creation shows in `pimdir queue list` alone: a capture SHALL show in the Inbox at once. Every write's receipt (`task add`, `task update`, `task done`, `task undone`, `task delete`, `gtd capture`, `gtd clarify`) SHALL carry `queued` on every backend, `true` when a sync engine applies the write later, and its text SHALL then say it is queued for the next sync. A create SHALL return as `id` the link id it staged (pimdir STORAGE Annex A.3), never a placeholder.
 
 #### Scenario: A capture on pimdir
 - GIVEN an account on the pimdir backend

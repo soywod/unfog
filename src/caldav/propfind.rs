@@ -1,7 +1,8 @@
-//! # CalDAV calendar list
+//! # CalDAV PROPFIND
 //!
-//! The `unfog caldav list` command, showing the collections under
-//! the resolved home-set with the properties only CalDAV carries.
+//! The `unfog caldav propfind` command, a PROPFIND (RFC 4918 §9.1)
+//! showing the collections under the resolved home-set with the
+//! properties only CalDAV carries.
 
 use std::fmt;
 
@@ -22,9 +23,9 @@ use crate::caldav::client::CaldavClient;
 /// JSON output: `{"calendars": [{"id", "displayName", "description",
 /// "color", "components", "ctag", "syncToken"}]}`.
 #[derive(Debug, Parser)]
-pub struct CaldavCalendarListCommand;
+pub struct CaldavPropfindCommand;
 
-impl CaldavCalendarListCommand {
+impl CaldavPropfindCommand {
     pub fn execute(self, printer: &mut impl Printer, mut client: CaldavClient) -> Result<()> {
         let rows = client
             .list_calendars()?
@@ -40,14 +41,14 @@ impl CaldavCalendarListCommand {
             })
             .collect();
 
-        printer.out(CaldavCalendarListOutput { rows })
+        printer.out(CaldavPropfindOutput { rows })
     }
 }
 
 /// The rendered CalDAV calendar listing.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct CaldavCalendarListOutput {
+pub struct CaldavPropfindOutput {
     /// One row per calendar collection.
     #[serde(rename = "calendars")]
     pub rows: Vec<CalendarRow>,
@@ -75,7 +76,7 @@ pub struct CalendarRow {
     pub sync_token: Option<String>,
 }
 
-impl fmt::Display for CaldavCalendarListOutput {
+impl fmt::Display for CaldavPropfindOutput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut columns = Columns::new(["ID", "COLOR", "COMPONENTS", "NAME", "DESCRIPTION"]);
 

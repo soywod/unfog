@@ -30,18 +30,19 @@ Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log bu
 - Added `gtd review`'s long waits and, on pimdir, the waiting tasks whose mail got a reply and the writes the sync parked.
 - Added time entries in the calendar `time.collection` names, in another account's with `time.account`: a start is a VEVENT without an end, a stop the finished one beside it, so what runs is read from them and nothing is edited.
 - Added `import` of a 1.x store: its projects become categories, its starts and stops time entries.
-- Added the backend families: `caldav discover` and `caldav calendar`, `vdir collection`, `pimdir status`.
+- Added the backend families: `caldav discover|propfind|mkcalendar|rmcol`, each named after its method, `vdir list|create|rename|delete`, `pimdir status`.
 - Added the parked writes to `pimdir status`, counted per calendar and listed with why.
 - Added a stable error `code` to the `--json` output, a pimdir failure carrying the code the store gives it, and `json-schema`.
 - Added the family's exit statuses: 2 for a refused command line (the `usage-invalid` failure object under `--json`), 3 for a partial outcome (a failed `account check`, a listing leaving an account out).
 - Added the TLS a CalDAV account is configured with to its `account check` row.
+- Added `tasklist update`, changing a tasklist's name, description or colour on vdir and CalDAV, an empty value clearing one; a pimdir store refuses it, as it refuses `tasklist create` and `delete`, now coded `unsupported`.
 - Added `completion` and `manual`.
 
 ### Changed
 
 - Changed the license from BSD-3-Clause to MIT OR Apache-2.0.
 - **BREAKING**: Changed the store: tasks live in a CalDAV calendar, a vdir directory or a pimdir store, no longer in 1.x's event log; `import` reads that log.
-- **BREAKING**: Changed the commands to singular families: `add` is `task create` or `gtd capture`, `edit` is `task update`, `info` is `task read`, `do` is `task done`, `del` is `task delete`, `list` is `task list`.
+- **BREAKING**: Changed the commands to singular families: `add` is `task add` (`task create` a hidden alias) or `gtd capture`, `edit` is `task update`, `info` is `task read`, `do` is `task done`, `del` is `task delete`, `list` is `task list`.
 - **BREAKING**: Changed `start`, `stop` and `status` to `task start`, `task stop` and `task status`, spanning every account.
 - **BREAKING**: Changed `context` to `gtd next --category`.
 - **BREAKING**: Changed a project to a plain category.

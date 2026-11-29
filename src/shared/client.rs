@@ -29,7 +29,7 @@ use crate::{
     shared::{
         item::{ParkedAction, TaskItem, TaskItemQuery},
         task::Task,
-        tasklist::Tasklist,
+        tasklist::{Tasklist, TasklistDiff},
     },
 };
 
@@ -208,6 +208,32 @@ impl TaskClient {
             BackendClient::Caldav(client) => client.create_tasklist(id, name, description, color),
             #[cfg(feature = "pimdir")]
             BackendClient::Pimdir(client) => client.create_tasklist(id, name, description, color),
+        }
+    }
+
+    /// Patches the tasklist `id` with `diff`.
+    ///
+    /// A tasklist the account does not list under `id` is refused coded
+    /// `tasklist-not-found`, nothing written, whatever the backend.
+    pub fn update_tasklist(&mut self, id: &str, diff: TasklistDiff) -> Result<()> {
+        if !self
+            .list_tasklists()?
+            .iter()
+            .any(|tasklist| tasklist.id == id)
+        {
+            let message = format!("Cannot update tasklist `{id}`: it does not exist");
+            return Err(coded(ErrorCode::TasklistNotFound, message));
+        }
+
+        match self.open()? {
+            #[cfg(not(any(feature = "vdir", feature = "caldav", feature = "pimdir")))]
+            BackendClient::Unused(never) => match *never {},
+            #[cfg(feature = "vdir")]
+            BackendClient::Vdir(client) => client.update_tasklist(id, diff),
+            #[cfg(feature = "caldav")]
+            BackendClient::Caldav(client) => client.update_tasklist(id, diff),
+            #[cfg(feature = "pimdir")]
+            BackendClient::Pimdir(client) => client.update_tasklist(id, diff),
         }
     }
 

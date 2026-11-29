@@ -61,10 +61,11 @@ pub fn registry() -> JsonSchemaRegistry {
         "unfog-tasklist-delete",
         crate::shared::tasklist::delete::TasklistDeleteOutput
     );
+    insert!("unfog-tasklist-update", crate::shared::receipt::IdReceipt);
     insert!("unfog-task-list", crate::shared::task::list::TaskListOutput);
     insert!("unfog-task-read", crate::shared::task::read::TaskReadOutput);
     insert!(
-        "unfog-task-create",
+        "unfog-task-add",
         crate::shared::task::create::TaskCreateOutput
     );
     insert!(
@@ -90,12 +91,12 @@ pub fn registry() -> JsonSchemaRegistry {
 
     #[cfg(feature = "caldav")]
     insert!(
-        "unfog-caldav-list",
-        crate::caldav::list::CaldavCalendarListOutput
+        "unfog-caldav-propfind",
+        crate::caldav::propfind::CaldavPropfindOutput
     );
 
     #[cfg(feature = "caldav")]
-    for key in ["unfog-caldav-create", "unfog-caldav-delete"] {
+    for key in ["unfog-caldav-mkcalendar", "unfog-caldav-rmcol"] {
         insert!(key, crate::shared::receipt::IdReceipt);
     }
 

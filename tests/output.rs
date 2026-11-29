@@ -80,12 +80,15 @@ fn a_read_task_carries_its_encoding() {
 }
 
 /// A receipt says whether a sync engine applies the write later: on a
-/// vdir home it is made at once.
+/// vdir home it is made at once, `task create` a hidden alias of `task add`.
 #[test]
 fn a_receipt_says_whether_the_write_is_queued() {
     let home = home();
-    let created = json(home.path(), &["task", "create", "--summary", "Call Bob"]);
+    let created = json(home.path(), &["task", "add", "--summary", "Call Bob"]);
     assert_eq!(created["queued"], false, "{created}");
+
+    let aliased = json(home.path(), &["task", "create", "--summary", "Call Ann"]);
+    assert_eq!(aliased["queued"], false, "the former verb stays a hidden alias: {aliased}");
 
     let done = json(home.path(), &["task", "done", "4c1e"]);
     assert_eq!(done["queued"], false, "{done}");

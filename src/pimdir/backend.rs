@@ -25,7 +25,7 @@
 
 use std::{ops::ControlFlow, path::PathBuf};
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use ical::component::IcalComponentKind;
 use io_pimdir::{
     capability::{CALENDAR_SCHEDULING, PimdirPartial},
@@ -59,7 +59,7 @@ use crate::{
         ical::holds_kind,
         item::{ParkedAction, TaskItem, TaskItemQuery},
         task::Task,
-        tasklist::Tasklist,
+        tasklist::{Tasklist, TasklistDiff},
     },
 };
 
@@ -153,13 +153,19 @@ impl PimdirBackend {
         _description: Option<&str>,
         _color: Option<&str>,
     ) -> Result<String> {
-        bail!(unsupported("create"))
+        Err(unsupported("create"))
+    }
+
+    /// Refuses to update a tasklist, for the same reason as
+    /// [`create_tasklist`](Self::create_tasklist).
+    pub fn update_tasklist(&mut self, _id: &str, _diff: TasklistDiff) -> Result<()> {
+        Err(unsupported("update"))
     }
 
     /// Refuses to delete a tasklist, for the same reason as
     /// [`create_tasklist`](Self::create_tasklist).
     pub fn delete_tasklist(&mut self, _id: &str) -> Result<()> {
-        bail!(unsupported("delete"))
+        Err(unsupported("delete"))
     }
 
     /// Lists a collection's items, reading each local body.
@@ -990,13 +996,15 @@ fn task_from_summary(seq: i64, summary: &PimdirTaskSummary) -> Task {
     }
 }
 
-/// The message a collection verb refuses with, naming the way out.
-fn unsupported(verb: &str) -> String {
-    format!(
+/// The refusal of a collection verb, coded `unsupported` and naming the
+/// way out.
+fn unsupported(verb: &str) -> anyhow::Error {
+    let message = format!(
         "pimdir cannot {verb} a tasklist: the store is an offline cache, and its collections \
          come from the sync engine that fills it. Run the operation against the account the \
          store syncs, then sync again."
-    )
+    );
+    coded(ErrorCode::Unsupported, message)
 }
 
 #[cfg(test)]
@@ -1013,7 +1021,10 @@ mod tests {
         pimdir::backend::{
             CALENDAR_KIND, PRECONDITION_FAILED, PimdirBackend, is_kind, ruled_out, unsupported,
         },
-        shared::item::{TaskItem, TaskItemQuery},
+        shared::{
+            item::{TaskItem, TaskItemQuery},
+            tasklist::TasklistDiff,
+        },
     };
     use ical::component::IcalComponentKind;
     use io_pimdir::{client::reader::PimdirItem, placement::PimdirFlags, summary::PimdirSummary};
@@ -1182,13 +1193,34 @@ mod tests {
         assert!(!message.contains("deleting it"), "{message}");
     }
 
+    /// A pimdir store refuses the three tasklist writes coded `unsupported`.
     #[test]
-    fn the_collection_refusal_points_at_the_sync() {
-        let message = unsupported("create");
-        assert!(message.contains("offline cache"));
-        assert!(message.contains("sync"));
+    fn a_tasklist_write_is_refused_as_unsupported() {
+        let (_dir, mut backend, _) = store(&[]);
+
+        let create = backend.create_tasklist("x", "X", None, None).unwrap_err();
+        let update = backend
+            .update_tasklist("x", TasklistDiff::default())
+            .unwrap_err();
+        let delete = backend.delete_tasklist("x").unwrap_err();
+
+        for err in [create, update, delete] {
+            assert_eq!(code_of(&err), Some(ErrorCode::Unsupported), "{err}");
+        }
     }
 
+    /// A collection verb is refused coded `unsupported`, pointing at the
+    /// sync, for create, update and delete alike.
+    #[test]
+    fn the_collection_refusal_points_at_the_sync() {
+        for verb in ["create", "update", "delete"] {
+            let err = unsupported(verb);
+            assert_eq!(code_of(&err), Some(ErrorCode::Unsupported));
+            let message = err.to_string();
+            assert!(message.contains("offline cache"), "{message}");
+            assert!(message.contains("sync"), "{message}");
+        }
+    }
     #[test]
     fn an_undownloaded_item_answers_its_kind_from_its_summary() {
         let task = stored(PimdirSummary::Task(PimdirTaskSummary::default()));

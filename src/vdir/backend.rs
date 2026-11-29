@@ -19,11 +19,12 @@ use io_vdir::{
 
 use crate::{
     config::VdirConfig,
+    error::{ErrorCode, coded},
     shared::{
         client::paginate,
         ical::holds_kind,
         item::{TaskItem, TaskItemQuery},
-        tasklist::Tasklist,
+        tasklist::{Tasklist, TasklistDiff},
     },
 };
 
@@ -71,6 +72,36 @@ impl VdirBackend {
 
         self.client.create_collection(collection)?;
         Ok(id.to_owned())
+    }
+
+    /// Rewrites the metadata files of the collection `id` with `diff`,
+    /// the fields it leaves out kept.
+    pub fn update_tasklist(&mut self, id: &str, diff: TasklistDiff) -> Result<()> {
+        let path = self.path(id);
+        let Some(mut collection) = self
+            .client
+            .list_collections()?
+            .into_iter()
+            .find(|collection| collection.path == path)
+        else {
+            let message = format!("Cannot update tasklist `{id}`: it does not exist");
+            return Err(coded(ErrorCode::TasklistNotFound, message));
+        };
+
+        if let Some(name) = diff.name {
+            collection.display_name = Some(name);
+        }
+
+        if let Some(description) = diff.description {
+            collection.description = description;
+        }
+
+        if let Some(color) = diff.color {
+            collection.color = color;
+        }
+
+        self.client.update_collection(collection)?;
+        Ok(())
     }
 
     /// Recursively removes the collection directory.

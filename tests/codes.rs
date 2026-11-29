@@ -93,7 +93,7 @@ fn a_tasklist_created_twice_is_a_duplicate() {
 #[test]
 fn a_create_naming_no_tasklist_needs_a_default() {
     let home = home("");
-    let json = failure(home.path(), &["task", "create", "--summary", "Call Bob"]);
+    let json = failure(home.path(), &["task", "add", "--summary", "Call Bob"]);
     assert_eq!(json["code"], "tasklist-default-missing", "{json}");
 }
 
@@ -108,6 +108,6 @@ fn a_capture_into_one_of_several_tasklists_needs_a_default() {
 fn a_source_holding_two_tasks_is_invalid() {
     let home = home("tasklist.default = \"more\"\n");
     let two = format!("{}{}", task("a-1"), task("a-2"));
-    let json = failure(home.path(), &["task", "create", &two]);
+    let json = failure(home.path(), &["task", "add", &two]);
     assert_eq!(json["code"], "task-invalid", "{json}");
 }

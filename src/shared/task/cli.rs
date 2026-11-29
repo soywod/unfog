@@ -32,13 +32,14 @@ use crate::{
 /// it, or a prefix of its UID, dashes ignored, and finds it across every
 /// configured account and tasklist, `-a` narrowing to one account and
 /// `-l` to one tasklist. `start`, `stop` and `status` span every account
-/// too; `list` and `create` work on one tasklist of one account.
+/// too; `list` and `add` work on one tasklist of one account.
 #[derive(Debug, Subcommand)]
 pub enum TaskCommand {
     #[command(visible_alias = "ls")]
     List(TaskListCommand),
     Read(TaskReadCommand),
-    Create(TaskCreateCommand),
+    #[command(alias = "create")]
+    Add(TaskCreateCommand),
     Update(TaskUpdateCommand),
     Done(TaskDoneCommand),
     Undone(TaskUndoneCommand),
@@ -56,14 +57,14 @@ impl TaskCommand {
         account_name: Option<&str>,
         backend: Backend,
     ) -> Result<()> {
-        // NOTE: a listing and a create name their tasklist on one
+        // NOTE: a listing and an add name their tasklist on one
         // account; every other verb finds its task across the scope.
         let cmd = match self {
             Self::List(cmd) => {
                 let client = TaskClient::resolve(config_paths, account_name, backend)?;
                 return cmd.execute(printer, client);
             }
-            Self::Create(cmd) => {
+            Self::Add(cmd) => {
                 let client = TaskClient::resolve(config_paths, account_name, backend)?;
                 return cmd.execute(printer, client);
             }
@@ -81,7 +82,7 @@ impl TaskCommand {
             Self::Start(cmd) => cmd.execute(printer, scope),
             Self::Stop(cmd) => cmd.execute(printer, scope),
             Self::Status(cmd) => cmd.execute(printer, scope),
-            Self::List(_) | Self::Create(_) => unreachable!("handled above"),
+            Self::List(_) | Self::Add(_) => unreachable!("handled above"),
         }
     }
 }

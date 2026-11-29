@@ -374,3 +374,56 @@ fn a_capture_into_an_events_calendar_says_why() {
     assert!(said.contains("takes no tasks"), "{said}");
     assert!(events.items().is_empty());
 }
+
+/// A tasklist update patches the name, the description and the colour of
+/// its calendar, and an empty value clears the description.
+#[test]
+#[ignore = "requires a CalDAV server (tests/radicale.sh or tests/live.sh) and --ignored"]
+fn a_tasklist_update_patches_its_calendar() {
+    let _serial = common::serial();
+    let server = Server::from_env();
+    if server.borrowed.is_some() {
+        eprintln!("skipped: one borrowed calendar, and this renames calendars it creates");
+        return;
+    }
+    let scratch = server.scratch(&["VTODO"]);
+    let dir = tempfile::tempdir().unwrap();
+    let unfog = Unfog::new(dir.path(), &server, "");
+
+    let listed = |unfog: &Unfog| {
+        let list = unfog.json(&["tasklist", "list"]);
+        let tasklists = list["tasklists"].as_array().unwrap().clone();
+        tasklists
+            .into_iter()
+            .find(|tasklist| tasklist["id"] == scratch.id.as_str())
+            .unwrap()
+    };
+
+    let args = [
+        "tasklist",
+        "update",
+        &scratch.id,
+        "-n",
+        "Renamed",
+        "-d",
+        "About",
+        "--color",
+        "#336699",
+    ];
+    let updated = unfog.json(&args);
+    assert_eq!(updated["id"], scratch.id.as_str(), "{updated}");
+
+    let tasklist = listed(&unfog);
+    assert_eq!(tasklist["name"], "Renamed", "{tasklist}");
+    assert_eq!(tasklist["description"], "About", "{tasklist}");
+    let color = tasklist["color"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    assert!(color.starts_with("#336699"), "{tasklist}");
+
+    unfog.json(&["tasklist", "update", &scratch.id, "-d", ""]);
+    let tasklist = listed(&unfog);
+    assert_eq!(tasklist["name"], "Renamed", "{tasklist}");
+    assert!(tasklist["description"].is_null(), "{tasklist}");
+}

@@ -41,7 +41,7 @@ A pimdir write carrying a body SHALL hand the body and the action naming it to o
 
 #### Scenario: A refused create leaves nothing behind
 - GIVEN a pimdir calendar holding a task
-- WHEN `unfog task create` stages another body carrying that task's `UID`
+- WHEN `unfog task add` stages another body carrying that task's `UID`
 - THEN the command fails with `item-duplicate`, and objects/ holds what it held before
 
 ### Requirement: account check takes both pimdir roles

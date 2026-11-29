@@ -48,7 +48,7 @@ use crate::{
     shared::task::gtd::own_categories,
 };
 
-/// The VTODO fields `task create` and `task update` set from flags.
+/// The VTODO fields `task add` and `task update` set from flags.
 ///
 /// Each flag names one property, and writing it replaces every instance
 /// of that property the task already carried. An empty value removes the

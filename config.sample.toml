@@ -21,7 +21,7 @@
 #tasklist.default = "tasks"
 
 # Command a task is edited through, spawned on the path of a temporary
-# iCalendar file it edits in place. `-i/--interactive` on `task create` and
+# iCalendar file it edits in place. `-i/--interactive` on `task add` and
 # `task update` opens it; `--composer <COMMAND>` overrides it for one run.
 #
 # A shell line, or an argv list, the path appended as the last argument:

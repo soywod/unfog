@@ -1,7 +1,8 @@
 //! # Receipts
 //!
 //! What a write prints when it names what it acted on and nothing more:
-//! a collection a backend family created, renamed or deleted.
+//! a collection a backend family created, renamed or deleted, a tasklist
+//! updated.
 
 use std::fmt;
 
