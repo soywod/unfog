@@ -25,7 +25,7 @@ The command tree SHALL be split into the `gtd` family (spec/gtd.md), the shared 
 
 ### Requirement: Tasklists
 
-`tasklist list` SHALL list the collections of the account that can hold VTODOs, `tasklist create <ID> <NAME>` SHALL create one, and `tasklist delete <ID>` SHALL delete one with every task it holds. On CalDAV a tasklist SHALL be created as a calendar whose `supported-calendar-component-set` holds `VTODO` alone, and `tasklist list` SHALL leave out a calendar whose set does not take `VTODO`.
+`tasklist list` SHALL list the collections of the account that can hold VTODOs, `tasklist create <ID> <NAME>` SHALL create one, and `tasklist delete <ID>` SHALL delete one with every task it holds. On CalDAV a tasklist SHALL be created as a calendar whose `supported-calendar-component-set` holds `VTODO` alone, and `tasklist list` SHALL leave out a calendar whose set does not take `VTODO`. A create naming a tasklist the account lists already SHALL be refused coded `tasklist-duplicate` before anything is written, on every backend.
 
 A command creating a task SHALL take its tasklist from `-l/--tasklist`, else from the account's `tasklist.default`, else refuse. A command taking a task SHALL find it across every account and tasklist (spec/gtd.md, The views span every account), `-l` narrowing it to one tasklist.
 
@@ -65,7 +65,7 @@ Every command taking a task SHALL accept the backend's handle of its item, or a 
 
 ### Requirement: A source, the field flags and the composer stack
 
-`task create` and `task update` SHALL take an iCalendar source (a path, raw contents or `-` for stdin), the field flags and `-i/--interactive`, applied in that order: the source is the base, the flags set the properties they name on it, and the composer edits the result. With no source, `create` SHALL mint a VTODO carrying a fresh `UID` and a `DTSTAMP`, and `update` SHALL read the stored task and send the entity tag it read as `If-Match`. A command given none of the three SHALL be refused.
+`task create` and `task update` SHALL take an iCalendar source (a path, raw contents or `-` for stdin), the field flags and `-i/--interactive`, applied in that order: the source is the base, the flags set the properties they name on it, and the composer edits the result. With no source, `create` SHALL mint a VTODO carrying a fresh `UID` and a `DTSTAMP`, and `update` SHALL read the stored task and send the entity tag it read as `If-Match`. A command given none of the three SHALL be refused. A source SHALL hold one VTODO, or the VTODOs of one recurring task, a source holding anything else refused coded `task-invalid` before anything is written: one resource holds one task (RFC 4791 4.1).
 
 A write SHALL set the task's `DTSTAMP` to the instant of the write, and its `LAST-MODIFIED` too where it carries one.
 
@@ -109,7 +109,7 @@ A flag a backend cannot hold SHALL be refused on that backend before anything is
 
 ### Requirement: The output contract
 
-Every command SHALL write its data and its errors to stdout, logs and prompts to stderr, the exit status telling a success (0), a failure (1), a refused command line (2) and a result short of a full success (3). unfog SHALL parse its command line through `pimalaya_cli::clap::parse`: a refused one exits 2, printing the failure object coded `usage-invalid` on stdout when a `--json` word comes before any `--`, clap's rendering on stderr otherwise, and `completion`, `manual` and `json-schema` require their argument (pimalaya-cli error.md). `account check` with a backend that does not answer SHALL print its report and exit 3. `--json` SHALL switch every command to JSON with camelCase keys. A command returning data SHALL hand the printer a named `*Output` type, every one registered in the json-schema registry under its command path with an object root, a test asserting pimalaya-cli's registry check finds no command without a schema. An error SHALL carry a code from unfog's own `ErrorCode` enum under `--json`, `precondition-failed` when an `If-Match` no longer holds, `body-pending` when a pimdir item is listed but not downloaded yet, `item-queued` when a verb edits a pimdir create a sync has not applied yet, and for any other failure of a pimdir store the code io-pimdir gives it. The composer SHALL NOT be spawned under `--json`.
+Every command SHALL write its data and its errors to stdout, logs and prompts to stderr, the exit status telling a success (0), a failure (1), a refused command line (2) and a result short of a full success (3). unfog SHALL parse its command line through `pimalaya_cli::clap::parse`: a refused one exits 2, printing the failure object coded `usage-invalid` on stdout when a `--json` word comes before any `--`, clap's rendering on stderr otherwise, and `completion`, `manual` and `json-schema` require their argument (pimalaya-cli error.md). `account check` with a backend that does not answer SHALL print its report and exit 3. `--json` SHALL switch every command to JSON with camelCase keys. A command returning data SHALL hand the printer a named `*Output` type, every one registered in the json-schema registry under its command path with an object root, a test asserting pimalaya-cli's registry check finds no command without a schema. The composer SHALL NOT be spawned under `--json`.
 
 #### Scenario: A mistyped flag under --json
 - GIVEN `unfog --json --frobnicate tasklist list`
@@ -121,9 +121,37 @@ Every command SHALL write its data and its errors to stdout, logs and prompts to
 - WHEN `unfog --json account check` runs
 - THEN it prints the account's report, the vdir row `ok: false`, and exits 3
 
+### Requirement: A JSON error carries a stable code
+
+A failure a caller is expected to act on SHALL carry a stable kebab-case code, found anywhere in the error chain, printed as `code` in the failure object, `null` when the failure has none. Every code SHALL be declared in every build, whatever the backends compiled in, and the `unfog-error` schema SHALL type `code` by that one enum (src/error.rs). A refusal not listed stays uncoded until a caller needs it.
+
+| Code | Raised when |
+| --- | --- |
+| `account-missing`, `account-default-missing`, `account-default-several` | the account cannot be resolved (config) |
+| `task-not-found` | no task of the scope has that handle or `UID` prefix, the accounts unreached named when some were; a pimdir item id naming no item |
+| `task-ambiguous` | a `UID` prefix names several tasks, the message naming them |
+| `task-invalid` | a source or a task to edit holds no VTODO, or several that are not one recurring task |
+| `task-queued` | a verb edits a pimdir create its sync has not applied yet |
+| `tasklist-not-found` | the pimdir tasklist a command names does not exist; a capture finding no tasklist |
+| `tasklist-duplicate` | a create names a tasklist the account lists, on every backend, nothing written |
+| `tasklist-default-missing` | a command names no tasklist and the account sets none; a capture choosing among several |
+| `time-collection-missing` | `task start` or `import` needs a calendar for time entries and the account names no `time.collection` |
+| `body-pending` | a pimdir task is listed and its body is not local yet |
+| `precondition-failed` | a pimdir write was gated on a version the task no longer has |
+| `item-duplicate` | a create names a `UID` its pimdir tasklist holds, live or queued |
+| `unsupported` | a task into a CalDAV calendar taking none, or a write a source of the pimdir store does not support |
+| `store-account-ambiguous`, `store-account-unknown` | `pimdir.account` unset over a shared store, or naming no account of it (config) |
+| `store-uncreated`, `store-version`, `store-foreign`, `store-corrupt`, `store-not-current`, `store-hash-algo`, `sync-version`, `store-busy`, `store-owned`, `store-staging`, `store-in-flight`, `store-exposed`, `store-reset`, `source-empty`, `lock-replaced`, `flag-invalid`, `action-malformed`, `conflict-unread`, `no-performer`, `ambiguous-performer` | a pimdir store failure, relayed under io-pimdir's spelling; an SQL, I/O or JSON failure carries none |
+| `usage-invalid` | raised by pimalaya-cli for a refused command line |
+
+#### Scenario: An ambiguous prefix under --json
+- GIVEN tasks of UIDs `4c1e0b2a-...` and `4c1e77d0-...`
+- WHEN `unfog --json task done 4c1e` runs
+- THEN it exits 1 with a failure object coded `task-ambiguous` naming both, and nothing is written
+
 ### Requirement: pimdir failures are coded
 
-A failure io-pimdir reports SHALL carry under `--json` the code io-pimdir gives it (`PimdirError::code()`: `store-version`, `store-not-current`, `store-uncreated`, `store-foreign`, `store-exposed`, `store-busy`, `item-duplicate`, `unsupported` and the others it documents), its message the store's own, but for a store of another format version, worded by io-pimdir's `PimdirFormatRefusal` naming unfog. unfog SHALL read storage-v1 (pimdir storage-v1.0.0, through io-pimdir 1.x) and never migrate a store: one an io-pimdir 0.x release wrote SHALL be refused `store-version`, its message saying to sync it with the engine that wrote it, move it aside and sync a new store. unfog SHALL open a store as a reader and a producer, and never as its owner. No message SHALL advise deleting a store. A failure to open a store that exists SHALL say that deleting it loses the writes queued for its next sync, unless its database is another program's (`store-foreign`), which holds none. A create whose `UID` a pimdir calendar holds, as a live item or a pending create, SHALL be refused with `item-duplicate` before it is staged, and `import` SHALL count such a task as already there.
+A failure io-pimdir reports SHALL carry under `--json` the code io-pimdir gives it when it is one the family relays (the table of "A JSON error carries a stable code"), by the same spelling, through one table as calendula's `PIMDIR_CODES`, an SQL, I/O or JSON failure carrying none, its message the store's own, but for a store of another format version, worded by io-pimdir's `PimdirFormatRefusal` naming unfog. unfog SHALL read storage-v1 (pimdir storage-v1.0.0, through io-pimdir 1.x) and never migrate a store: one an io-pimdir 0.x release wrote SHALL be refused `store-version`, its message saying to sync it with the engine that wrote it, move it aside and sync a new store. unfog SHALL open a store as a reader and a producer, and never as its owner. No message SHALL advise deleting a store. A failure to open a store that exists SHALL say that deleting it loses the writes queued for its next sync, unless its database is another program's (`store-foreign`), which holds none. A create whose `UID` a pimdir calendar holds, as a live item or a pending create, SHALL be refused with `item-duplicate` before it is staged, and `import` SHALL count such a task as already there.
 
 #### Scenario: A create of a held UID
 - GIVEN a pimdir calendar holding a task, its body downloaded or not

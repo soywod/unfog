@@ -50,7 +50,7 @@ use pimalaya_config::toml::TomlConfig;
 use crate::{
     cli::load_config,
     config::PimdirConfig,
-    error::{self, ErrorCode},
+    error::{self, ErrorCode, coded},
     pimdir::{
         client::PimdirClient,
         status::{PimdirCalendarStatus, PimdirStatusOutput},
@@ -581,10 +581,11 @@ impl PimdirBackend {
 
         ids.sort();
 
-        bail!(
+        let message = format!(
             "Tasklist `{tasklist_id}` not found; this account holds: {}",
             ids.join(", "),
-        )
+        );
+        Err(coded(ErrorCode::TasklistNotFound, message))
     }
 
     /// Walks every live item of a collection by keyset paging, each
@@ -721,7 +722,10 @@ impl PimdirBackend {
             .reader
             .get_item(tasklist_id, seq)
             .map_err(error::pimdir)?
-            .ok_or_else(|| anyhow!("Item `{item_id}` not found in calendar `{tasklist_id}`"))
+            .ok_or_else(|| {
+                let message = format!("Item `{item_id}` not found in calendar `{tasklist_id}`");
+                coded(ErrorCode::TaskNotFound, message)
+            })
     }
 
     /// Projects a stored item onto the shared type, body when local.
@@ -803,12 +807,10 @@ fn enqueue(producer: &mut PimdirProducer, tasklist_id: &str, action: &PimdirActi
 /// What a write the store refuses to stage reads as, carrying the store's
 /// code and naming the way out where there is one.
 fn staging_error(err: PimdirError) -> anyhow::Error {
-    let code = ErrorCode::Pimdir(err.code());
-
     match err {
         PimdirError::Unsupported(refusal) if refusal.capability == CALENDAR_SCHEDULING => {
             CodedError::new(
-                code,
+                ErrorCode::Unsupported,
                 format!(
                     "{refusal}; to write it without notifying anyone, first mark its \
                      ORGANIZER and ATTENDEE with SCHEDULE-AGENT=NONE"
@@ -1101,7 +1103,7 @@ mod tests {
         };
 
         let absent = PimdirBackend::new(config()).err().unwrap();
-        assert_eq!(code_of(&absent), Some(ErrorCode::Pimdir("store-uncreated")));
+        assert_eq!(code_of(&absent), Some(ErrorCode::StoreUncreated));
 
         let db = dir.path().join("pimdir.db");
         std::fs::write(&db, "not a database").unwrap();
@@ -1109,7 +1111,7 @@ mod tests {
         std::fs::set_permissions(dir.path(), mode(0o700)).unwrap();
         std::fs::set_permissions(&db, mode(0o600)).unwrap();
         let broken = PimdirBackend::new(config()).err().unwrap();
-        assert_eq!(code_of(&broken), Some(ErrorCode::Pimdir("sql")));
+        assert_eq!(code_of::<ErrorCode>(&broken), None);
         let message = format!("{broken:#}");
         assert!(message.contains("deleting it would lose"), "{message}");
     }
@@ -1135,7 +1137,7 @@ mod tests {
         })
         .err()
         .unwrap();
-        assert_eq!(code_of(&err), Some(ErrorCode::Pimdir("store-version")));
+        assert_eq!(code_of(&err), Some(ErrorCode::StoreVersion));
 
         let message = format!("{err:#}");
         assert!(message.contains("unfog"), "{message}");
@@ -1174,7 +1176,7 @@ mod tests {
         .err()
         .unwrap();
 
-        assert_eq!(code_of(&err), Some(ErrorCode::Pimdir("store-foreign")));
+        assert_eq!(code_of(&err), Some(ErrorCode::StoreForeign));
         let message = format!("{err:#}");
         assert!(message.contains("not a pimdir store"), "{message}");
         assert!(!message.contains("deleting it"), "{message}");
@@ -1345,7 +1347,7 @@ mod tests {
         assert_eq!(pending(&backend), 1);
 
         for err in [live, queued] {
-            assert_eq!(code_of(&err), Some(ErrorCode::Pimdir("item-duplicate")));
+            assert_eq!(code_of(&err), Some(ErrorCode::ItemDuplicate));
             assert!(format!("{err:#}").contains("already"), "{err:#}");
         }
     }
@@ -1545,7 +1547,7 @@ mod tests {
 
         let same_uid = TASK.replace("SUMMARY:", "SUMMARY:Again ");
         let err = backend.create_item("cal", same_uid.into()).unwrap_err();
-        assert_eq!(code_of(&err), Some(ErrorCode::Pimdir("item-duplicate")));
+        assert_eq!(code_of(&err), Some(ErrorCode::ItemDuplicate));
         assert_eq!(bodies(), before);
     }
 

@@ -48,7 +48,7 @@ impl TaskItem {
 /// sync, naming the way out.
 fn queued(tasklist: &str) -> anyhow::Error {
     CodedError::new(
-        ErrorCode::ItemQueued,
+        ErrorCode::TaskQueued,
         format!(
             "The task is a create of tasklist `{tasklist}` queued for the next sync, which \
              gives it an id; run a sync, then edit it"

@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use ical::{
     component::{IcalComponentKind, vtodo::VTODO},
     prop::uid::UID,
@@ -28,6 +28,7 @@ use pimalaya_config::secret::SecretResolver;
 use crate::{
     caldav::client::connect,
     config::CaldavConfig,
+    error::{ErrorCode, coded},
     shared::{
         client::paginate,
         ical::holds_kind,
@@ -211,11 +212,12 @@ impl CaldavBackend {
             && !takes_vtodo(calendar)
         {
             let takes: Vec<&str> = calendar.components.iter().map(String::as_str).collect();
-            bail!(
+            let message = format!(
                 "Calendar `{tasklist_id}` takes no tasks (it takes {}); capture into a \
                  tasklist `unfog tasklist list` shows",
                 takes.join(", ")
             );
+            return Err(coded(ErrorCode::Unsupported, message));
         }
 
         Ok(())

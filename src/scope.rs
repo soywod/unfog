@@ -22,6 +22,10 @@ use crate::{
     backend::Backend,
     cli::load_config,
     config::Config,
+    error::{
+        ErrorCode::{TaskAmbiguous, TaskNotFound},
+        coded,
+    },
     shared::{
         client::TaskClient,
         item::{TaskItem, TaskItemQuery},
@@ -341,13 +345,14 @@ impl Scope {
                     .iter()
                     .map(|unreached| unreached.account.as_str())
                     .collect();
-                bail!(
+                let message = format!(
                     "Cannot find task `{query}` in the accounts reached; {} could not be \
                      listed and may hold it",
                     names.join(", ")
-                )
+                );
+                Err(coded(TaskNotFound, message))
             }
-            [] => bail!("Cannot find task `{query}`"),
+            [] => Err(coded(TaskNotFound, format!("Cannot find task `{query}`"))),
             [found] => Ok((*found).clone()),
             several => {
                 let names: Vec<String> = several
@@ -361,10 +366,11 @@ impl Scope {
                         )
                     })
                     .collect();
-                bail!(
+                let message = format!(
                     "Task id `{query}` is ambiguous, it names {}; give more of it",
                     names.join(", ")
-                )
+                );
+                Err(coded(TaskAmbiguous, message))
             }
         }
     }

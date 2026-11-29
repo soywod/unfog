@@ -19,7 +19,7 @@ use crate::{
         arg::{IcalComposerArgs, TasklistFilterArg},
         composer::IcalComposer,
         ical::read_source,
-        task::fields::{TaskFieldsArgs, revise},
+        task::fields::{TaskFieldsArgs, one_vtodo, revise},
     },
 };
 
@@ -87,7 +87,11 @@ impl TaskUpdateCommand {
         let queued = client.queues_writes();
 
         let base = match &self.ical {
-            Some(source) => read_source(source)?,
+            Some(source) => {
+                let source = read_source(source)?;
+                one_vtodo(&source)?;
+                source
+            }
             None => item.contents,
         };
 

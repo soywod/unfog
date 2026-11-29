@@ -25,6 +25,7 @@ use crate::{
     backend::Backend,
     cli::resolve_account,
     config::{AccountConfig, Config},
+    error::{ErrorCode, coded},
     shared::{
         item::{ParkedAction, TaskItem, TaskItemQuery},
         task::Task,
@@ -178,6 +179,10 @@ impl TaskClient {
     /// Creates a tasklist under `id`, with a name and optional decorations.
     ///
     /// Returns the identifier the backend actually assigned.
+    ///
+    /// A tasklist the account lists under `id` already is refused coded
+    /// `tasklist-duplicate`, nothing written, whatever the backend: a
+    /// server might take the create over it, or answer it alike.
     pub fn create_tasklist(
         &mut self,
         id: &str,
@@ -185,6 +190,15 @@ impl TaskClient {
         description: Option<&str>,
         color: Option<&str>,
     ) -> Result<String> {
+        if self
+            .list_tasklists()?
+            .iter()
+            .any(|tasklist| tasklist.id == id)
+        {
+            let message = format!("Cannot create tasklist `{id}`: it exists already");
+            return Err(coded(ErrorCode::TasklistDuplicate, message));
+        }
+
         match self.open()? {
             #[cfg(not(any(feature = "vdir", feature = "caldav", feature = "pimdir")))]
             BackendClient::Unused(never) => match *never {},

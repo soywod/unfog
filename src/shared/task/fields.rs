@@ -43,7 +43,10 @@ use jiff::{
     tz::TimeZone,
 };
 
-use crate::shared::task::gtd::own_categories;
+use crate::{
+    error::{ErrorCode, coded},
+    shared::task::gtd::own_categories,
+};
 
 /// The VTODO fields `task create` and `task update` set from flags.
 ///
@@ -509,9 +512,10 @@ pub fn revise(ical: &[u8], now: Timestamp) -> Result<Vec<u8>> {
     Ok(recovery.to_bytes())
 }
 
-/// Parses `ical`, refusing a source holding anything but one VTODO.
+/// Parses `ical`, refusing coded `task-invalid` a source holding anything
+/// but one VTODO or the VTODOs of one recurring task.
 ///
-/// An edit rewrites one task, and the parser reads the first calendar
+/// A write takes one task, and the parser reads the first calendar
 /// alone, so a source holding several would come back with all but one
 /// dropped or left inconsistent with it.
 pub(crate) fn one_vtodo(ical: &[u8]) -> Result<IcalCst<'_>> {
@@ -526,11 +530,17 @@ pub(crate) fn one_vtodo(ical: &[u8]) -> Result<IcalCst<'_>> {
     let cst = IcalCst::parse(ical).context("Parse iCalendar error")?;
 
     if vtodos == 0 || cst.component::<VTODO>().is_none() {
-        bail!("Cannot edit a source holding no VTODO");
+        return Err(coded(
+            ErrorCode::TaskInvalid,
+            "Cannot edit a source holding no VTODO",
+        ));
     }
 
     if vtodos > 1 && (calendars.len() > 1 || !is_series(&cst)) {
-        bail!("Cannot edit a source holding several VTODOs");
+        return Err(coded(
+            ErrorCode::TaskInvalid,
+            "Cannot edit a source holding several VTODOs",
+        ));
     }
 
     Ok(cst)

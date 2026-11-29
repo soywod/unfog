@@ -18,7 +18,7 @@ use crate::shared::{
     client::TaskClient,
     composer::IcalComposer,
     ical::{blank_task, ensure_valid, read_source},
-    task::fields::{TaskFieldsArgs, revise},
+    task::fields::{TaskFieldsArgs, one_vtodo, revise},
 };
 
 /// Create a new task.
@@ -60,7 +60,11 @@ impl TaskCreateCommand {
         let tasklist_id = client.account.tasklist_id(self.tasklist.id)?;
 
         let base = match &self.ical {
-            Some(source) => read_source(source)?,
+            Some(source) => {
+                let source = read_source(source)?;
+                one_vtodo(&source)?;
+                source
+            }
             None => blank_task()?,
         };
 

@@ -122,9 +122,7 @@ impl ImportCommand {
                 // NOTE: a task the store holds unread, its body not
                 // downloaded yet, escapes `known`; the store refuses it.
                 #[cfg(feature = "pimdir")]
-                Err(err) if code_of(&err) == Some(ErrorCode::Pimdir("item-duplicate")) => {
-                    skipped += 1
-                }
+                Err(err) if code_of(&err) == Some(ErrorCode::ItemDuplicate) => skipped += 1,
                 Err(err) => return Err(err),
             }
         }

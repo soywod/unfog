@@ -10,7 +10,10 @@
 use anyhow::{Result, bail};
 use pimalaya_config::command::CommandConfig;
 
-use crate::config::{AccountConfig, Config};
+use crate::{
+    config::{AccountConfig, Config},
+    error::{ErrorCode, coded},
+};
 
 /// A configuration resolved for one run: every option a command reads,
 /// each still unset until an accessor supplies its default.
@@ -50,7 +53,10 @@ impl Account {
             return Ok(id);
         }
 
-        bail!("Missing tasklist id; pass -l/--tasklist or set tasklist.default")
+        Err(coded(
+            ErrorCode::TasklistDefaultMissing,
+            "Missing tasklist id; pass -l/--tasklist or set tasklist.default",
+        ))
     }
 
     /// Resolves the composer a task is edited through.

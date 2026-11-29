@@ -630,7 +630,7 @@ mod pimdir {
             .unwrap_err();
         assert_eq!(
             pimalaya_cli::error::code_of(&err),
-            Some(crate::error::ErrorCode::ItemQueued)
+            Some(crate::error::ErrorCode::TaskQueued)
         );
         assert!(
             format!("{err:#}").contains("queued for the next sync"),

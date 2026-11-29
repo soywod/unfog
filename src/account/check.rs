@@ -185,11 +185,7 @@ mod tests {
             account: None,
         };
         let err = check_pimdir(config.clone()).unwrap_err();
-        assert_eq!(
-            code_of(&err),
-            Some(ErrorCode::Pimdir("store-busy")),
-            "{err:#}"
-        );
+        assert_eq!(code_of(&err), Some(ErrorCode::StoreBusy), "{err:#}");
 
         drop(collector);
         check_pimdir(config).unwrap();

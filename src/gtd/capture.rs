@@ -18,14 +18,17 @@ use pimalaya_cli::printer::Printer;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::shared::{
-    arg::TasklistIdArg,
-    client::TaskClient,
-    ical::{blank_task, ensure_valid},
-    task::{
-        Task,
-        fields::{TaskFieldsArgs, captured, revise},
-        gtd::{GtdState, edit_categories},
+use crate::{
+    error::{ErrorCode, coded},
+    shared::{
+        arg::TasklistIdArg,
+        client::TaskClient,
+        ical::{blank_task, ensure_valid},
+        task::{
+            Task,
+            fields::{TaskFieldsArgs, captured, revise},
+            gtd::{GtdState, edit_categories},
+        },
     },
 };
 
@@ -158,8 +161,14 @@ fn capture_tasklist(client: &mut TaskClient, flag: Option<String>) -> Result<Str
 
     match tasklists.as_slice() {
         [tasklist] => Ok(tasklist.id.clone()),
-        [] => bail!("No tasklist to capture to; create one first"),
-        _ => bail!("Several tasklists to capture to; pass -l/--tasklist or set capture.tasklist"),
+        [] => Err(coded(
+            ErrorCode::TasklistNotFound,
+            "No tasklist to capture to; create one first",
+        )),
+        _ => Err(coded(
+            ErrorCode::TasklistDefaultMissing,
+            "Several tasklists to capture to; pass -l/--tasklist or set capture.tasklist",
+        )),
     }
 }
 
