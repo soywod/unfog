@@ -153,7 +153,7 @@ mod tests {
     use crate::{cli::UnfogCli, json_schema::registry};
 
     /// The commands printing nothing a schema describes: the bare binary.
-    const SILENT: &[&str] = &["unfog"];
+    const SILENT: &[&str] = &["unfog", "unfog-repl", "unfog-mcp"];
 
     #[test]
     fn every_payload_is_an_object() {

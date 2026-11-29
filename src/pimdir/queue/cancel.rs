@@ -11,7 +11,7 @@ use std::{
 use anyhow::{Result, bail};
 use clap::Parser;
 use io_pimdir::{client::producer::PimdirActionStatus, codec::PimdirActionHandle};
-use pimalaya_cli::{error::CodedError, printer::Printer, prompt, sanitize};
+use pimalaya_cli::{error::CodedError, printer::Printer, prompt, sanitize, session::in_session};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -72,7 +72,7 @@ impl PimdirQueueCancelCommand {
                 self.row
             ),
         };
-        if !self.yes && !stdin().is_terminal() {
+        if !self.yes && (in_session() || !stdin().is_terminal()) {
             let message = format!(
                 "Cannot ask to cancel row {} with no terminal: pass --yes",
                 self.row

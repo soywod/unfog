@@ -32,7 +32,9 @@ use crate::{
     cli::resolve_account,
     config::{AccountConfig, Config},
     error::{self, ErrorCode, coded},
+    mcp::sending_closed,
     shared::{
+        ical::invites,
         item::{ParkedAction, TaskItem, TaskItemQuery},
         task::Task,
         tasklist::{Tasklist, TasklistDiff},
@@ -293,8 +295,65 @@ impl TaskClient {
         }
     }
 
+    /// Refuses, inside an MCP server without `--allow-send`, to `verb` an
+    /// item whose `contents` or stored copy `item_id` names an attendee,
+    /// whom the server or a sync may notify.
+    ///
+    /// The contents are checked first, so a refused document costs no
+    /// read; the stored copy costs one.
+    fn refuse_invitations(
+        &mut self,
+        verb: &str,
+        tasklist_id: &str,
+        item_id: Option<&str>,
+        contents: Option<&[u8]>,
+    ) -> Result<()> {
+        if !sending_closed() {
+            return Ok(());
+        }
+
+        let mut invited = contents.is_some_and(invites);
+
+        if !invited && let Some(item_id) = item_id {
+            invited = invites(&self.get_item(tasklist_id, item_id)?.contents);
+        }
+
+        if invited {
+            let message = format!(
+                "Cannot {verb} a task naming an attendee (ATTENDEE) without --allow-send: the \
+                 server or a sync may notify them"
+            );
+            return Err(coded(ErrorCode::SendingClosed, message));
+        }
+
+        Ok(())
+    }
+
+    /// Refuses, inside an MCP server without `--allow-send`, to delete the
+    /// tasklist `tasklist_id` while one of its items names an attendee or
+    /// cannot be read to tell: deleting the tasklist deletes the item.
+    fn refuse_held_invitations(&mut self, tasklist_id: &str) -> Result<()> {
+        if !sending_closed() {
+            return Ok(());
+        }
+
+        let listed = self.list_items(tasklist_id, TaskItemQuery::default())?;
+
+        if listed.iter().any(|item| invites(&item.contents)) {
+            let message = format!(
+                "Cannot delete tasklist `{tasklist_id}` holding a task that names an attendee \
+                 (ATTENDEE), or one that cannot be read to tell, without --allow-send: the \
+                 server or a sync may notify them"
+            );
+            return Err(coded(ErrorCode::SendingClosed, message));
+        }
+
+        Ok(())
+    }
+
     /// Deletes the tasklist `id` and every item it contains.
     pub fn delete_tasklist(&mut self, id: &str) -> Result<()> {
+        self.refuse_held_invitations(id)?;
         match self.open()? {
             #[cfg(not(any(feature = "vdir", feature = "caldav", feature = "pimdir")))]
             BackendClient::Unused(never) => match *never {},
@@ -370,6 +429,7 @@ impl TaskClient {
         contents: Vec<u8>,
         if_match: Option<&str>,
     ) -> Result<Option<String>> {
+        self.refuse_invitations("move", from, Some(item_id), Some(&contents))?;
         #[cfg(feature = "pimdir")]
         #[allow(irrefutable_let_patterns)]
         if let BackendClient::Pimdir(client) = self.open()? {
@@ -463,6 +523,7 @@ impl TaskClient {
         contents: Vec<u8>,
         if_match: Option<&str>,
     ) -> Result<String> {
+        self.refuse_invitations("move", from, Some(item_id), Some(&contents))?;
         #[cfg(feature = "pimdir")]
         #[allow(irrefutable_let_patterns)]
         if let BackendClient::Pimdir(client) = self.open()? {
@@ -496,6 +557,7 @@ impl TaskClient {
 
     /// Stores raw iCalendar bytes as a new item, returning the id assigned.
     pub fn create_item(&mut self, tasklist_id: &str, contents: Vec<u8>) -> Result<String> {
+        self.refuse_invitations("create", tasklist_id, None, Some(&contents))?;
         match self.open()? {
             #[cfg(not(any(feature = "vdir", feature = "caldav", feature = "pimdir")))]
             BackendClient::Unused(never) => match *never {},
@@ -519,6 +581,7 @@ impl TaskClient {
         contents: Vec<u8>,
         if_match: Option<&str>,
     ) -> Result<()> {
+        self.refuse_invitations("update", tasklist_id, Some(item_id), Some(&contents))?;
         match self.open()? {
             #[cfg(not(any(feature = "vdir", feature = "caldav", feature = "pimdir")))]
             BackendClient::Unused(never) => match *never {},
@@ -545,6 +608,7 @@ impl TaskClient {
         item_id: &str,
         if_match: Option<&str>,
     ) -> Result<()> {
+        self.refuse_invitations("delete", tasklist_id, Some(item_id), None)?;
         match self.open()? {
             #[cfg(not(any(feature = "vdir", feature = "caldav", feature = "pimdir")))]
             BackendClient::Unused(never) => match *never {},

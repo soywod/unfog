@@ -14,7 +14,7 @@ use mime::{
     tree::{cst::MimeCst, parse::MimeParseOptions},
     value::MimeHeaderValue,
 };
-use pimalaya_cli::printer::Printer;
+use pimalaya_cli::{printer::Printer, session::check_stdin};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -55,6 +55,10 @@ pub struct CaptureCommand {
 
 impl CaptureCommand {
     pub fn execute(self, printer: &mut impl Printer, client: TaskClient) -> Result<()> {
+        if self.text.is_empty() {
+            check_stdin(ErrorCode::StdinTaken)?;
+        }
+
         let text = match self.text.is_empty() {
             false => self.text.join(" "),
             true if stdin().is_terminal() => {

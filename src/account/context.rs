@@ -8,6 +8,7 @@
 //! block keeps overriding nothing it did not name.
 
 use anyhow::{Result, bail};
+use pimalaya_cli::session::in_session;
 use pimalaya_config::command::CommandConfig;
 
 use crate::{
@@ -62,8 +63,16 @@ impl Account {
     /// Resolves the composer a task is edited through.
     ///
     /// The flag wins, taken as a shell line, then the `task.composer`
-    /// config, otherwise this bails naming both ways of setting one.
+    /// config, otherwise this bails naming both ways of setting one. Inside
+    /// a session it is refused `stdin-taken`, the editor fighting the
+    /// session for the terminal.
     pub fn task_composer(&self, flag: Option<String>) -> Result<CommandConfig> {
+        if in_session() {
+            let message = "Cannot run the composer (-i) inside a session; pass the iCalendar or \
+                           the field flags instead";
+            return Err(coded(ErrorCode::StdinTaken, message));
+        }
+
         if let Some(line) = flag {
             return Ok(CommandConfig::Shell(line));
         }

@@ -147,6 +147,14 @@ pub enum ErrorCode {
     /// The command asks to confirm, and no terminal can answer: pass
     /// `--yes`. Nothing was done.
     ConfirmationRequired,
+    /// A command would read its input off stdin, or run a composer or the
+    /// interactive clarification, inside a session, which reads its
+    /// commands there: the caller passes the input as text or flags.
+    StdinTaken,
+    /// Inside an MCP server started without `--allow-send`, a write would
+    /// touch a task naming an attendee, whom the server or a sync may
+    /// notify: nothing was written.
+    SendingClosed,
 }
 
 /// The pimdir codes unfog relays, by io-pimdir's spelling, which

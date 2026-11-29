@@ -35,6 +35,8 @@ use crate::{
     gtd::cli::GtdCommand,
     import::ImportCommand,
     json_schema,
+    mcp::McpCommand,
+    repl::ReplCommand,
     scope::Scope,
     shared::{client::TaskClient, task::cli::TaskCommand, tasklist::cli::TasklistCommand},
     time::worktime::WorktimeCommand,
@@ -72,9 +74,9 @@ pub struct UnfogCli {
     pub log: LogFlags,
 }
 
-/// Every command unfog serves: the GTD family, the shared
+/// Every command unfog serves: the GTD family, the unified
 /// cross-protocol API with the time reports, the protocol-specific
-/// escape hatches, then the meta commands.
+/// escape hatches, the sessions, then the meta commands.
 #[derive(Debug, Subcommand)]
 pub enum UnfogCommand {
     #[command(subcommand)]
@@ -95,6 +97,8 @@ pub enum UnfogCommand {
     #[cfg(feature = "vdir")]
     #[command(subcommand)]
     Vdir(VdirCommand),
+    Repl(ReplCommand),
+    Mcp(McpCommand),
     #[command(subcommand)]
     Account(AccountCommand),
     #[command(alias = "completions")]
@@ -209,6 +213,8 @@ impl UnfogCommand {
                 cmd.execute(printer, client)
             }
 
+            Self::Repl(cmd) => cmd.execute(printer, config_paths, account_name, backend),
+            Self::Mcp(cmd) => cmd.execute(config_paths, account_name, backend),
             Self::Account(cmd) => cmd.execute(printer, config_paths, account_name, backend),
             Self::Completion(cmd) => cmd.execute(printer, UnfogCli::command()),
             Self::Manual(cmd) => cmd.execute(printer, UnfogCli::command()),

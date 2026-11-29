@@ -41,6 +41,7 @@ Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log bu
 - Added the `features` CI job: clippy and the tests over the default features, `--all-features`, no backend, each backend alone, the other TLS providers beside CalDAV and the two local backends together.
 - Added config.sample.toml on the family's shape, every line commented but `default = true`, tested variant by variant, and shipped as share/doc/unfog/config.sample.toml by the Nix package, the release archives and install.sh, where the welcome finds it.
 - Added `pimdir queue list|show|cancel`, as calendula's: every queued and parked row of the account's tasklists by its handle, where one stands, and the one way to retract a queued write before the sync applies it; `pimdir status` and `gtd review` print each parked write in the family's row, `pimdir status` the refusals standing on a task too.
+- Added `repl`, a session running unfog's commands line by line over one account and one `--backend`, and `mcp`, a Model Context Protocol server exposing the unified API as tools, the writes under `--allow-write` and a write touching a task naming an `ATTENDEE` under `--allow-send` as well; inside either, a command reading stdin, the composer and the interactive clarification are refused `stdin-taken`, and in `mcp` a source is never read as a local path.
 - Added `completion` and `manual`.
 
 ### Changed

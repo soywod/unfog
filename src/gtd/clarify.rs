@@ -14,11 +14,12 @@ use std::io::{IsTerminal, stdin};
 use anyhow::{Context, Result, bail};
 use clap::{ArgGroup, Parser};
 use jiff::Timestamp;
-use pimalaya_cli::{printer::Printer, prompt, sanitize::text};
+use pimalaya_cli::{printer::Printer, prompt, sanitize::text, session::check_stdin};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::{
+    error::ErrorCode,
     scope::{Located, Scope},
     shared::task::{
         fields::{TaskFieldsArgs, complete, revise},
@@ -194,6 +195,8 @@ impl ClarifyCommand {
                 clarified: vec![clarified],
             });
         }
+
+        check_stdin(ErrorCode::StdinTaken)?;
 
         if printer.is_json() || !stdin().is_terminal() {
             bail!(

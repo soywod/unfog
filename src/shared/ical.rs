@@ -24,21 +24,25 @@ use ical::{
     version::IcalVersion,
 };
 use jiff::Timestamp;
+use pimalaya_cli::session::check_stdin;
 
-use crate::shared::uuid::uuid_v4;
+use crate::{error::ErrorCode, shared::uuid::uuid_v4};
 
 /// `PRODID` a minted item is stamped with (RFC 5545 3.7.3).
 pub const PRODID: &str = "-//Pimalaya//unfog//EN";
 
 /// Resolves an iCalendar source into raw bytes.
 ///
-/// `-` reads stdin and an existing path is read from disk, otherwise the
-/// value is taken as literal iCalendar contents.
+/// `-` reads stdin, refused `stdin-taken` inside a session, and an existing
+/// path is read from disk, but inside an MCP server, where a path is no way
+/// in; otherwise the value is taken as literal iCalendar contents.
 ///
 /// A source carrying nothing but whitespace is refused rather than passed
 /// on: handing a backend an empty body is never what was meant.
 pub fn read_source(source: &str) -> Result<Vec<u8>> {
     if source == "-" {
+        check_stdin(ErrorCode::StdinTaken)?;
+
         let mut buf = Vec::new();
         stdin()
             .read_to_end(&mut buf)
@@ -49,7 +53,7 @@ pub fn read_source(source: &str) -> Result<Vec<u8>> {
 
     let path = PathBuf::from(source);
 
-    if path.is_file() {
+    if path.is_file() && !crate::mcp::paths_closed() {
         let contents = fs::read(&path)
             .with_context(|| format!("Read iCalendar from `{}` error", path.display()))?;
 
@@ -182,6 +186,32 @@ fn prop(kind: IcalPropKind, value: IcalValue<'static>) -> IcalProp<'static> {
     }
 }
 
+/// Whether `contents` names an attendee (`ATTENDEE`) in any component of
+/// any of its VCALENDARs, an alarm's included, bytes that do not parse
+/// counting as naming one: a server or a sync may notify the attendees an
+/// item names of its creation, its change or its deletion.
+pub fn invites(contents: &[u8]) -> bool {
+    let mut calendars = IcalCst::parse_many(contents).peekable();
+
+    if calendars.peek().is_none() {
+        return true;
+    }
+
+    calendars.any(|cst| match cst {
+        Ok(cst) => cst.decode().components.iter().any(names_attendee),
+        Err(_) => true,
+    })
+}
+
+/// Whether `component`, or a component it nests, names an attendee.
+fn names_attendee(component: &IcalComponent<'_>) -> bool {
+    let named = component
+        .props
+        .iter()
+        .any(|prop| prop.name.eq_ignore_ascii_case("ATTENDEE"));
+
+    named || component.components.iter().any(names_attendee)
+}
 #[cfg(test)]
 mod tests {
     #[cfg(any(feature = "vdir", feature = "caldav", feature = "pimdir"))]

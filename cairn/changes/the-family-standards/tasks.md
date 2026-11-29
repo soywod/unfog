@@ -85,9 +85,9 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 
 ## 8. the-shared-repl-and-mcp
 
-- [ ] pimalaya-cli `repl` and `mcp` features; src/repl.rs, src/mcp.rs, src/session.rs on calendula's
-- [ ] The refusals by name, `stdin-taken`, `sending-closed`; the tool list following src/capability.rs
-- [ ] spec/repl.md, spec/mcp.md; tests/repl.rs, tests/mcp.rs
+- [x] pimalaya-cli `repl` and `mcp` features; src/repl.rs, src/mcp.rs on calendula's, no src/session.rs (journal)
+- [x] The refusals by name, `stdin-taken`, `sending-closed`; the tool list following src/capability.rs
+- [x] spec/repl.md, spec/mcp.md; tests/repl.rs, tests/mcp.rs
 
 ## 9. the-sample-is-tested-and-shipped
 

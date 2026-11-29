@@ -121,8 +121,10 @@ mod error;
 mod gtd;
 mod import;
 mod json_schema;
+mod mcp;
 #[cfg(feature = "pimdir")]
 mod pimdir;
+mod repl;
 mod scope;
 mod shared;
 #[cfg(all(test, any(feature = "vdir", feature = "pimdir")))]
