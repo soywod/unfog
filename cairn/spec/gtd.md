@@ -6,7 +6,7 @@ status: current
 
 # GTD
 
-unfog organises tasks the way pimdir GUIDE.md §17 states and the Pimalaya app applies: three reserved `CATEGORIES` values over plain VTODOs, so a task captured or clarified by one client reads the same in the other. The convention is src/shared/task/gtd.rs, the verbs src/gtd/, the scope across accounts src/scope.rs.
+unfog organises tasks the way pimdir conventions/gtd.md §1 states and the Pimalaya app applies: three reserved `CATEGORIES` values over plain VTODOs, so a task captured or clarified by one client reads the same in the other. The convention is src/shared/task/gtd.rs, the verbs src/gtd/, the scope across accounts src/scope.rs.
 
 ### Requirement: GTD state is three reserved categories
 
@@ -21,7 +21,7 @@ A task SHALL be open when its `STATUS` is anything but `COMPLETED` and `CANCELLE
 
 ### Requirement: The views
 
-`gtd inbox`, `gtd waiting` and `gtd someday` SHALL list the open tasks carrying that reserved value; `gtd next` SHALL list the open tasks carrying none of the three. `gtd next --category <TEXT>` (repeated) SHALL keep the tasks carrying every category named, compared as the reserved values are. Each view SHALL be the predicate of pimdir GUIDE.md §17's query, which its `--json` output carries as `query`:
+`gtd inbox`, `gtd waiting` and `gtd someday` SHALL list the open tasks carrying that reserved value; `gtd next` SHALL list the open tasks carrying none of the three. `gtd next --category <TEXT>` (repeated) SHALL keep the tasks carrying every category named, compared as the reserved values are. Each view SHALL be the predicate of pimdir conventions/gtd.md §1's query, which its `--json` output carries as `query`:
 
 | View | Query |
 | --- | --- |

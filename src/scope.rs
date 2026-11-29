@@ -4,7 +4,7 @@
 //! account, or the one `-a/--account` names, each through the backend
 //! `--backend` selects for it.
 //!
-//! The views are global (pimdir GUIDE.md §17): a task captured in one
+//! The views are global (pimdir conventions/gtd.md §1): a task captured in one
 //! account and clarified into another shows in the same Next. A task is
 //! found across the whole scope by its handle or a prefix of its `UID`,
 //! as within one tasklist.

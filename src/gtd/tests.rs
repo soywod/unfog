@@ -1205,8 +1205,8 @@ mod cli {
     }
 }
 
-/// The writer and ordering rules pimdir GUIDE.md §17 decides, run as the
-/// binary runs them.
+/// The writer and ordering rules pimdir conventions/gtd.md §1 decides,
+/// run as the binary runs them.
 #[cfg(feature = "vdir")]
 mod rules {
     use std::{fs, path::Path};

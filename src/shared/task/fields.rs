@@ -225,7 +225,7 @@ impl TaskFieldsArgs {
         define_zones(&mut cst, &zones);
 
         // NOTE: the person's categories are replaced, the GTD state kept
-        // where it stands (pimdir GUIDE.md §17).
+        // where it stands (pimdir conventions/gtd.md §1).
         match self.categories.is_empty() {
             true => Ok(cst.to_bytes()),
             false => own_categories(&cst.to_bytes(), &self.categories),
@@ -403,9 +403,9 @@ pub fn reopen(ical: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// Marks the VTODO of `ical` as captured at `now`: `CREATED` at `now` in
-/// UTC right after its `DTSTAMP` (pimdir GUIDE.md §17 reads a capture's
-/// age from it), and, for a capture of a message, `ATTACH` the `mid:` URI
-/// (RFC 2392) naming `mid` after the task's last property.
+/// UTC right after its `DTSTAMP` (pimdir conventions/gtd.md §1 reads a
+/// capture's age from it), and, for a capture of a message, `ATTACH` the
+/// `mid:` URI (RFC 2392) naming `mid` after the task's last property.
 pub fn captured(ical: &[u8], now: Timestamp, mid: Option<&str>) -> Result<Vec<u8>> {
     let mut cst = one_vtodo(ical)?;
     let escaper = Escaper::for_version(cst.version());

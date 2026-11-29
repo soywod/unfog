@@ -38,4 +38,4 @@ Until the Rust rewrite (change `rust-rewrite`) is released, the repository holds
 
 ## Everything else
 
-The Rust crate is built inside the flake's devshell: `nix develop --command cargo ...`, with `TMPDIR=$PWD/target/tmp`. For where changes belong and the Pimalaya standards the binary follows, read the `src/main.rs` header (the crate's architecture document).
+The Rust crate is built inside the flake's devshell: `nix develop --command cargo ...`, with `TMPDIR=$PWD/target/tmp`. For where changes belong and the Pimalaya standards the binary follows, read `CONTRIBUTING.md` and the `src/main.rs` header (the crate's architecture document).

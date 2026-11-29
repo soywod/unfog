@@ -398,9 +398,9 @@ pub fn apply(
         && clarification.parent.is_none()
         && target.is_none();
 
-    // NOTE: a state alone is pimdir GUIDE.md §17's set-state writer, which
-    // leaves a task already in that state untouched: no write, no new
-    // DTSTAMP.
+    // NOTE: a state alone is pimdir conventions/gtd.md §1's set-state
+    // writer, which leaves a task already in that state untouched: no
+    // write, no new DTSTAMP.
     let state = match outcome {
         ClarifyOutcome::Someday => Some(Some(GtdState::Someday)),
         ClarifyOutcome::Waiting if clarification.contact.is_none() => Some(Some(GtdState::Waiting)),

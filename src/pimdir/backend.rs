@@ -244,8 +244,8 @@ impl PimdirBackend {
     /// accepts, decided from the task summaries the store keeps.
     ///
     /// `task_summary.status` and `task_summary.categories` are the
-    /// columns pimdir's guide reads its views from (GUIDE.md §17), so a
-    /// task `keep` refuses is passed over unread. A task it keeps is
+    /// columns pimdir's convention reads its views from (conventions/gtd.md
+    /// §1), so a task `keep` refuses is passed over unread. A task it keeps is
     /// projected from its body, or from its summary while the body is not
     /// local; one a pending `update` repoints, or that carries no summary
     /// yet, is decided from its body instead, the summary describing the
@@ -348,7 +348,7 @@ impl PimdirBackend {
     /// Stages a locally-authored item as an `add` the next sync pushes.
     ///
     /// Returns the item's link id, its `UID` under the store's own
-    /// derivation (pimdir STORAGE Annex A.3): a queued create carries no
+    /// derivation (pimdir STORAGE Annex A.4): a queued create carries no
     /// public `seq` until the store's owner applies it, so there is no
     /// store-assigned id to report yet.
     pub fn create_item(&mut self, tasklist_id: &str, contents: Vec<u8>) -> Result<String> {

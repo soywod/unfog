@@ -1,215 +1,254 @@
-# ⏱ Unfog
+# ⏱ Unfog [![Matrix](https://img.shields.io/badge/chat-%23pimalaya-blue?style=flat&logo=matrix&logoColor=white)](https://matrix.to/#/#pimalaya:matrix.org) [![Mastodon](https://img.shields.io/badge/news-%40pimalaya-blue?style=flat&logo=mastodon&logoColor=white)](https://fosstodon.org/@pimalaya) [![Sponsor](https://img.shields.io/badge/sponsor-pink?style=flat&logo=github-sponsors&logoColor=white)](https://pimalaya.org/sponsor/)
 
-Minimalist CLI task & time manager, written in [Haskell](https://www.haskell.org).
-
-*🚧 A rewrite in Rust is planned current 2025, stay tuned! 🚧*
-
-![image](https://user-images.githubusercontent.com/10437171/89771094-1199da80-db00-11ea-8e65-12da9ec4161a.png)
-
-## Unfog 2 (in development)
-
-Unfog 2, rewritten in Rust (the `src/` crate), is a GTD task manager over plain iCalendar tasks (VTODO), wherever an account keeps them: a CalDAV server, a vdir folder, a pimdir store. It follows the convention the Pimalaya app shares, so a task captured on the phone is clarified in the terminal.
-
-### What changes for 1.x users
-
-`context` is gone: `gtd next --category <c>` replaces it. `start`, `stop` and `status` move under `task`, `worktime` stays, their time kept in the calendar `time.collection` names. `unfog import <store>` reads a 1.x store: its projects become plain categories, its starts and stops time entries.
-
-### GTD
-
-A task's state is one of three reserved categories, `inbox`, `waiting` and `someday`, compared case-insensitively; every other category is your own (contexts, projects). A next action is an open task carrying none of the three, so a to-do another client wrote is one.
+CLI to manage tasks
 
 ```sh
-unfog gtd capture "Call Jo about the lease"   # or pipe a text, or a mail, to stdin
-unfog gtd inbox
-unfog gtd clarify                             # walk the Inbox, one task at a time
-unfog gtd clarify 4c1e --next -C phone --due 2026-11-02 --priority 2
-unfog gtd next -C phone
-unfog gtd waiting
-unfog gtd someday
-unfog gtd review                              # counts, every view, who to chase
+$ unfog gtd inbox --json
 ```
 
-Next lists due tasks first, then by priority (`PRIORITY`, 1 the highest, set with `--priority` on `gtd clarify` or `task update`), then the oldest captured; the other views list the oldest captured first. Waiting shows who each task waits on and for how long, and `gtd review` ends with the tasks waiting over two weeks and, on pimdir, those whose mail got a reply. The views span every configured account (`-a` narrows them to one): an account that cannot be reached is warned about and the others still listed. `--json` prints each view as JSON, its schema given by `unfog json-schema`.
-
-The short id a view prints tells apart every task of every account, so `task done`, `task update` and every other verb taking a task accept it, finding the task across every account and tasklist (`-a` and `-l` narrow the search). A mail piped to `gtd capture` gives its subject as the summary and a link back to it (`ATTACH:mid:`). `task update --category` replaces your own categories and keeps the GTD state; a task already in the state a clarification asks is left untouched. On a pimdir store a write is queued for the next sync and says so: a capture shows at once, marked `(queued)` with no id, and is edited once a sync applied it; a move within the store waits for the sync to push the task where it goes before removing it where it was, and a move into the store from another backend is refused. A store several accounts share is read one account at a time, `pimdir.account` naming it.
-
-### Time tracking
-
-```sh
-unfog task start 4c1e
-unfog task status
-unfog task stop
-unfog worktime --since 2026-10-26 -C work
+```json
+{
+  "view": "inbox",
+  "query": "kind:task -status:completed -status:cancelled category:inbox",
+  "tasks": [
+    {
+      "shortId": "call",
+      "account": "home",
+      "tasklist": "tasks",
+      "waitedDays": null,
+      "id": "call-ada",
+      "queued": false,
+      "uid": "call-ada",
+      "summary": "Call Ada about the lease",
+      "description": null,
+      "start": null,
+      "due": null,
+      "status": null,
+      "completed": null,
+      "priority": null,
+      "percentComplete": null,
+      "categories": [
+        "Inbox"
+      ],
+      "parent": null,
+      "url": null,
+      "alarms": [],
+      "created": "20261101T000000Z",
+      "stamp": "20261101T000000Z",
+      "contacts": [],
+      "mid": null
+    }
+  ],
+  "errors": []
+}
 ```
 
-One task runs at a time: a start stops the running one first. Time is kept in the calendar `time.collection` names, of the account `time.account` names when set, and nowhere else: a start adds an event without an end (`TRANSP:TRANSPARENT`, `RELATED-TO` the task), a stop the finished entry beside it, and nothing is edited, so a start made on another machine runs here once synced and a stop on a pimdir store needs no sync between. Give `time.collection` a calendar of its own that accepts VEVENT: only transparent events relating to a task count as entries, and any other event there is left alone. See config.sample.toml for every option.
-
-## Unfog 1 (Haskell)
+> [!NOTE]
+> Unfog 2 is a rewrite in Rust, not released yet: its tasks are plain iCalendar tasks wherever an account keeps them. [MIGRATION.md](./MIGRATION.md) says how a 1.x store comes along.
 
 ## Table of contents
 
-* [Motivation](#motivation)
-* [Concept](#concept)
-* [Installation](#installation)
-* [Configuration](#configuration)
-* [Usage](#usage)
-* [Interfaces](#interfaces)
-* [License](https://github.com/soywod/unfog/blob/master/LICENSE)
-* [Changelog](https://github.com/soywod/unfog/blob/master/CHANGELOG.md)
-* [Credits](#credits)
+- [Features](#features)
+- [RFC coverage](#rfc-coverage)
+- [Installation](#installation)
+- [Configuration](#configuration)
+  - [Fastmail](#fastmail)
+  - [Local stores](#local-stores)
+- [Usage](#usage)
+- [Alternatives](#alternatives)
+- [AI policy](https://github.com/pimalaya/.github/blob/master/AI_POLICY.md)
+- [License](#license)
+- [Social](#social)
+- [Contributing](./CONTRIBUTING.md)
+- [Sponsoring](#sponsoring)
 
-## Motivation
+## Features
 
-[Taskwarrior](https://taskwarrior.org) is a good and powerful CLI to track your
-tasks, but it requires time to configure it. The amount of features is giant,
-which can lead to confusion.  Plus, if you also want to track your time, you
-need to install the [Timewarrior](https://taskwarrior.org/docs/timewarrior)
-plugin, which makes the configuration step even heavier.
+- **Getting Things Done**: capture, clarify, the Inbox, Next, Waiting and Someday views, the weekly review
+- **Plain iCalendar tasks** (VTODO) other clients read and write, across every configured account
+- **Backends**: CalDAV, vdir, and pimdir, the offline store [Neverest](https://github.com/pimalaya/neverest) syncs
+- **Time tracking** kept as events in a calendar of your own: start, stop, status and worktime
+- **Unified API** for tasklists and tasks, each backend declaring what it serves
+- **REPL** and **MCP server** over the configured accounts
+- **JSON output** of every command, described by `unfog json-schema`
+- **TLS** via Rustls (`rustls-ring` default, `rustls-aws`) or Native TLS (`native-tls`)
 
-In the other hand, [Watson](https://github.com/TailorDev/Watson) tracks well
-your time but can't tracks your tasks.
+## RFC coverage
 
-Unfog proposes an alternative solution that:
+| RFC    | What is covered                                                                              |
+|--------|----------------------------------------------------------------------------------------------|
+| [4791] | CalDAV: calendar collections taking VTODO, calendar object resources, the calendar-query report |
+| [4918] | WebDAV: the PROPFIND, PROPPATCH, MOVE, GET, PUT and DELETE methods CalDAV builds on           |
+| [5397] | Current-user-principal, the first step of the CalDAV discovery walk                           |
+| [5545] | iCalendar: tasks (VTODO) and their relations, time entries as transparent events (VEVENT)     |
+| [6750] | HTTP Bearer authentication, for a provider-issued or broker-refreshed API token               |
+| [6764] | The `.well-known/caldav` context root a CalDAV server is probed at                            |
+| [7617] | HTTP Basic authentication                                                                     |
 
-- is easy to install / configure / use
-- can track your tasks AND your time
-
-## Concept
-
-A task is composed of a description and an optionnal due time. It can be
-attached to a project. It can be started and stopped (to track time) and done
-or deleted (to track projects).
-
-Basic reports can be generated to have an overview of your tasks and your
-projects. They allow you to determine how and where the time was spent, if
-projects fits their initial estimations…
+[4791]: https://www.rfc-editor.org/rfc/rfc4791
+[4918]: https://www.rfc-editor.org/rfc/rfc4918
+[5397]: https://www.rfc-editor.org/rfc/rfc5397
+[5545]: https://www.rfc-editor.org/rfc/rfc5545
+[6750]: https://www.rfc-editor.org/rfc/rfc6750
+[6764]: https://www.rfc-editor.org/rfc/rfc6764
+[7617]: https://www.rfc-editor.org/rfc/rfc7617
 
 ## Installation
 
-```bash
-curl -sSL https://raw.githubusercontent.com/soywod/unfog/master/install.sh | bash
-```
+Unfog 2 is not released yet: install it from the `master` branch.
 
-*See [wiki section](https://github.com/soywod/unfog/wiki/Installation) for more
-information.*
+<details>
+  <summary>Cargo</summary>
+
+  ```sh
+  cargo install --locked --git https://github.com/pimalaya/unfog.git
+  ```
+</details>
+
+<details>
+  <summary>Nix</summary>
+
+  ```sh
+  nix profile install github:pimalaya/unfog
+  ```
+</details>
+
+<details>
+  <summary>Sources</summary>
+
+  Requires [Rust](https://www.rust-lang.org/tools/install) 1.89 or later:
+
+  ```sh
+  git clone https://github.com/pimalaya/unfog
+  cd unfog
+  cargo build --release --locked
+  ```
+
+  The binary lands at target/release/unfog.
+</details>
+
+Once released, the installer will fetch the latest release, its sample configuration beside it:
+
+```sh
+curl -sSL https://raw.githubusercontent.com/pimalaya/unfog/master/install.sh | PREFIX=~/.local sh
+```
 
 ## Configuration
 
-```toml
-# ~/.config/unfog/config.toml
+A TOML configuration is loaded from every existing path among the following, each one deep-merged on top of the ones before:
 
-# Store file location.
-# Default: $XDG_CONFIG_HOME/unfog/store
-# Warning: only absolute paths are supported for now,
-# see https://github.com/soywod/unfog/issues/45
-store-path = "/abs/path/to/store"
+- `$XDG_CONFIG_HOME/unfog/config.toml`
+- `$HOME/.config/unfog/config.toml`
+- `$HOME/.unfogrc`
+
+Override the path with `-c <PATH>`, repeated to merge several files. Unfog never writes it: run `unfog` once to be shown how to start one.
+
+> [!TIP]
+> See [config.sample.toml](./config.sample.toml) for a complete configuration of one example account with commented fields; rename the account and uncomment what you need.
+
+Tasks and time entries live in the account's backends, nowhere else. `time.collection` names the calendar time entries go to, which must take events: a tasklist `unfog tasklist create` makes takes tasks alone.
+
+### Fastmail
+
+Standard CalDAV with an [app password](https://www.fastmail.help/hc/en-us/articles/360058752854). `unfog tasklist list` names the tasklist ids `tasklist.default` takes.
+
+```toml
+[accounts.fastmail]
+
+caldav.server = "https://caldav.fastmail.com/dav/"
+caldav.auth.basic.username = "example@fastmail.com"
+caldav.auth.basic.password.command = "pass show fastmail"
+tasklist.default = "<TASKLIST-ID>"
 ```
 
-*See [wiki section](https://github.com/soywod/unfog/wiki/Configuration) for
-more information.*
+### Local stores
+
+An account reads a vdir home, a directory per tasklist, or the pimdir store Neverest syncs, with no server. A write on pimdir is queued for the next sync, `unfog pimdir queue list` showing what waits.
+
+```toml
+[accounts.local]
+
+vdir.root = "~/Tasks"
+tasklist.default = "tasks"
+```
 
 ## Usage
 
-```
-⏱ Unfog - Minimalist task & time manager
+**Step 1**: once your first account is configured, check that every backend answers:
 
-Usage: unfog COMMAND
-
-Available options:
-  -h,--help                Show this help text
-
-Available commands:
-  list                     Show current project tasks [l]
-  info                     Show task details [i]
-  worktime                 Show worktime report [wtime, w]
-  status                   Show active task info [stat]
-  add                      Add a new task [a]
-  edit                     Edit an existing task [e]
-  start                    Start a task [sta, s]
-  stop                     Stop a task [sto, S]
-  toggle                   Toggle a task [tog, t]
-  done                     Mark as done a task [do, d]
-  undone                   Unmark as done a task [undo, u]
-  delete                   Delete a task [del, D]
-  undelete                 Undelete a task [undel, U]
-  context                  Change the current project [ctx, c]
-  upgrade                  Upgrade the CLI
-  version                  Show the version
-  cache:clear              Clear the state cache
+```sh
+unfog account check
 ```
 
-*See [wiki section](https://github.com/soywod/unfog/wiki/Usage) for more
-information.*
+**Step 2**: capture what comes to mind:
 
-## Interfaces
-
-- [Unfog.vim](https://github.com/soywod/unfog.vim), a (neo)vim plugin
-
-*See [wiki section](https://github.com/soywod/unfog/wiki/Interfaces) for more
-information.*
-
-# FAQ
-
-## How can I get command history and completion?
-
-While waiting for the Rust rewrite, you can use `rlwrap` to add these features:
-
-```bash
-#!/usr/bin/env bash
-
-# Provides an interactive REPL (Read-Eval-Print Loop) for Unfog task manager.
-# Features: command history, tab completion, and line editing. Commands are
-# passed directly to unfog CLI.
-
-set -euo pipefail
-
-completion_file=$(mktemp)
-trap 'rm -f "$completion_file"' EXIT
-
-{
-   unfog --bash-completion-index 0;
-   printf 'help\n';
-   printf 'quit\n';
-} >> "$completion_file"
-
-unfog_repl() {
-    printf "Welcome to unfog REPL. Type 'quit' to exit.\n"
-    local cmd
-    while true; do
-        read -r cmd || break
-
-        [[ -z "$cmd" ]] && continue
-        case "$cmd" in
-             quit) break ;;
-             help) unfog --help | sed -n '/Available commands:/,$p' ;;
-             *) unfog $cmd ;;
-         esac
-    done
-}
-
-if ! command -v rlwrap >/dev/null 2>&1; then
-    printf 'Error: rlwrap is not installed. Please install it first.'
-    exit 1
-fi
-
-export -f unfog_repl
-
-# run REPL
-exec rlwrap \
-    -p'Cyan' \
-    -a \
-    -H "${XDG_STATE_HOME:-$HOME/.local/state}/unfog_history" \
-    -f "$completion_file" \
-    -S 'unfog-repl> ' \
-    bash -c unfog_repl
+```sh
+unfog gtd capture Call Ada about the lease
 ```
 
-## Credits
+**Step 3**: clarify the Inbox, one task at a time, then act on what is next:
 
-- [Kronos](https://github.com/soywod/kronos.vim), the unfog predecessor
-- [Taskwarrior](https://taskwarrior.org), a task manager
-- [Timewarrior](https://taskwarrior.org/docs/timewarrior), a time tracker plugin for Taskwarrior
-- [Watson](https://github.com/TailorDev/Watson), a time tracker
+```sh
+unfog gtd clarify
+unfog gtd next
+```
 
-*See [wiki section](https://github.com/soywod/unfog/wiki/Credits) for more
-information.*
+Every view spans every configured account unless `-a` names one, and each command's `--help` details its flags, exit codes and JSON output. More use cases:
+
+```sh
+# Clarify a task without a prompt, by the short id a view prints
+unfog gtd clarify call --next -C phone
+
+# Walk the weekly review
+unfog gtd review
+
+# Keep the time spent on a task, then report the week
+unfog task start call
+unfog task stop
+unfog worktime --since 2026-11-23
+
+# Bring the tasks and the time of a 1.x store
+unfog import ~/.config/unfog/store
+
+# Serve the accounts to an AI agent, writes allowed
+unfog mcp --allow-write
+```
+
+## Alternatives
+
+- [Taskwarrior](https://taskwarrior.org/): a task manager in its own format, synced through its own server
+- [todoman](https://github.com/pimutils/todoman): a CLI for the VTODOs of a vdir, a sync tool such as vdirsyncer reaching the server
+- [todo.txt](https://github.com/todotxt/todo.txt-cli): tasks as lines of a plain text file
+
+## License
+
+This project is licensed under either of:
+
+- [MIT license](LICENSE-MIT)
+- [Apache License, Version 2.0](LICENSE-APACHE)
+
+## Social
+
+- Chat on [Matrix](https://matrix.to/#/#pimalaya:matrix.org)
+- News on [Mastodon](https://fosstodon.org/@pimalaya) or [RSS](https://fosstodon.org/@pimalaya.rss)
+- Mail at [pimalaya.org@posteo.net](mailto:pimalaya.org@posteo.net)
+
+## Sponsoring
+
+[![nlnet](https://nlnet.nl/logo/banner-160x60.png)](https://nlnet.nl/)
+
+Special thanks to the [NLnet foundation](https://nlnet.nl/) and the [European Commission](https://www.ngi.eu/) that have been financially supporting the project for years:
+
+- 2022 → 2023: [NGI Assure](https://nlnet.nl/project/Himalaya/)
+- 2023 → 2024: [NGI Zero Entrust](https://nlnet.nl/project/Pimalaya/)
+- 2024 → 2026: [NGI Zero Core](https://nlnet.nl/project/Pimalaya-PIM/)
+- 2026 → 2027: [NGI Zero Commons Fund](https://nlnet.nl/project/Pimalaya-pimdir/)
+
+This program is part of Pimalaya, free software funded entirely by grants and donations. If you find it useful, consider [sponsoring](https://pimalaya.org/sponsor/) its development:
+
+[![GitHub](https://img.shields.io/badge/-GitHub%20Sponsors-fafbfc?logo=GitHub%20Sponsors)](https://github.com/sponsors/soywod)
+[![Ko-fi](https://img.shields.io/badge/-Ko--fi-ff5e5a?logo=Ko-fi&logoColor=ffffff)](https://ko-fi.com/pimalaya)
+[![Buy Me a Coffee](https://img.shields.io/badge/-Buy%20Me%20a%20Coffee-ffdd00?logo=Buy%20Me%20A%20Coffee&logoColor=000000)](https://www.buymeacoffee.com/pimalaya)
+[![Liberapay](https://img.shields.io/badge/-Liberapay-f6c915?logo=Liberapay&logoColor=222222)](https://liberapay.com/pimalaya)
+[![thanks.dev](https://img.shields.io/badge/-thanks.dev-000000?logo=data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQuMDk3IiBoZWlnaHQ9IjE3LjU5NyIgY2xhc3M9InctMzYgbWwtMiBsZzpteC0wIHByaW50Om14LTAgcHJpbnQ6aW52ZXJ0IiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxwYXRoIGQ9Ik05Ljc4MyAxNy41OTdINy4zOThjLTEuMTY4IDAtMi4wOTItLjI5Ny0yLjc3My0uODktLjY4LS41OTMtMS4wMi0xLjQ2Mi0xLjAyLTIuNjA2di0xLjM0NmMwLTEuMDE4LS4yMjctMS43NS0uNjc4LTIuMTk1LS40NTItLjQ0Ni0xLjIzMi0uNjY5LTIuMzQtLjY2OUgwVjcuNzA1aC41ODdjMS4xMDggMCAxLjg4OC0uMjIyIDIuMzQtLjY2OC40NTEtLjQ0Ni42NzctMS4xNzcuNjc3LTIuMTk1VjMuNDk2YzAtMS4xNDQuMzQtMi4wMTMgMS4wMjEtMi42MDZDNS4zMDUuMjk3IDYuMjMgMCA3LjM5OCAwaDIuMzg1djEuOTg3aC0uOTg1Yy0uMzYxIDAtLjY4OC4wMjctLjk4LjA4MmExLjcxOSAxLjcxOSAwIDAgMC0uNzM2LjMwN2MtLjIwNS4xNTYtLjM1OC4zODQtLjQ2LjY4Mi0uMTAzLjI5OC0uMTU0LjY4Mi0uMTU0IDEuMTUxVjUuMjNjMCAuODY3LS4yNDkgMS41ODYtLjc0NSAyLjE1NS0uNDk3LjU2OS0xLjE1OCAxLjAwNC0xLjk4MyAxLjMwNXYuMjE3Yy44MjUuMyAxLjQ4Ni43MzYgMS45ODMgMS4zMDUuNDk2LjU3Ljc0NSAxLjI4Ny43NDUgMi4xNTR2MS4wMjFjMCAuNDcuMDUxLjg1NC4xNTMgMS4xNTIuMTAzLjI5OC4yNTYuNTI1LjQ2MS42ODIuMTkzLjE1Ny40MzcuMjYuNzMyLjMxMi4yOTUuMDUuNjIzLjA3Ni45ODQuMDc2aC45ODVabTE0LjMxNC03LjcwNmgtLjU4OGMtMS4xMDggMC0xLjg4OC4yMjMtMi4zNC42NjktLjQ1LjQ0NS0uNjc3IDEuMTc3LS42NzcgMi4xOTVWMTQuMWMwIDEuMTQ0LS4zNCAyLjAxMy0xLjAyIDIuNjA2LS42OC41OTMtMS42MDUuODktMi43NzQuODloLTIuMzg0di0xLjk4OGguOTg0Yy4zNjIgMCAuNjg4LS4wMjcuOTgtLjA4LjI5Mi0uMDU1LjUzOC0uMTU3LjczNy0uMzA4LjIwNC0uMTU3LjM1OC0uMzg0LjQ2LS42ODIuMTAzLS4yOTguMTU0LS42ODIuMTU0LTEuMTUydi0xLjAyYzAtLjg2OC4yNDgtMS41ODYuNzQ1LTIuMTU1LjQ5Ny0uNTcgMS4xNTgtMS4wMDQgMS45ODMtMS4zMDV2LS4yMTdjLS44MjUtLjMwMS0xLjQ4Ni0uNzM2LTEuOTgzLTEuMzA1LS40OTctLjU3LS43NDUtMS4yODgtLjc0NS0yLjE1NXYtMS4wMmMwLS40Ny0uMDUxLS44NTQtLjE1NC0xLjE1Mi0uMTAyLS4yOTgtLjI1Ni0uNTI2LS40Ni0uNjgyYTEuNzE5IDEuNzE5IDAgMCAwLS43MzctLjMwNyA1LjM5NSA1LjM5NSAwIDAgMC0uOTgtLjA4MmgtLjk4NFYwaDIuMzg0YzEuMTY5IDAgMi4wOTMuMjk3IDIuNzc0Ljg5LjY4LjU5MyAxLjAyIDEuNDYyIDEuMDIgMi42MDZ2MS4zNDZjMCAxLjAxOC4yMjYgMS43NS42NzggMi4xOTUuNDUxLjQ0NiAxLjIzMS42NjggMi4zNC42NjhoLjU4N3oiIGZpbGw9IiNmZmYiLz48L3N2Zz4=)](https://thanks.dev/u/gh/soywod)
+[![PayPal](https://img.shields.io/badge/-PayPal-0079c1?logo=PayPal&logoColor=ffffff)](https://www.paypal.com/paypalme/soywod)

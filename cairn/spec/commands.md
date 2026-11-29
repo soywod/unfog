@@ -61,7 +61,7 @@ Every command taking a task SHALL accept the backend's handle of its item, or a 
 
 `task list` SHALL list one row per VTODO: its short id, summary, due date, status, priority and categories. The short id SHALL be the dash-less `UID` prefix of the shortest length, from 4 up, that tells every listed task apart. Open tasks (any status but `COMPLETED` and `CANCELLED`, no status included) SHALL come before closed ones, and within each group tasks with a `DUE` SHALL come first, earliest first.
 
-`--status <STATUS>` (repeated) SHALL keep the tasks of those statuses, `--due-before <DATE>` the tasks due before that day, and `--category <TEXT>` (repeated) the tasks carrying every category named, compared Unicode-folded (pimdir GUIDE.md §17). Under `--json` each task SHALL carry its handle `id`, its `uid`, its `shortId` and the fields above, `due` in its iCalendar wire spelling.
+`--status <STATUS>` (repeated) SHALL keep the tasks of those statuses, `--due-before <DATE>` the tasks due before that day, and `--category <TEXT>` (repeated) the tasks carrying every category named, compared Unicode-folded (pimdir conventions/gtd.md §1). Under `--json` each task SHALL carry its handle `id`, its `uid`, its `shortId` and the fields above, `due` in its iCalendar wire spelling.
 
 #### Scenario: Open first, by due date
 - GIVEN a completed task due on the 1st, an open task due on the 3rd and an open task due on the 2nd
@@ -194,7 +194,7 @@ A failure io-pimdir reports SHALL carry under `--json` the code io-pimdir gives 
 
 ### Requirement: A queued write says so
 
-Every task listed (a listing, a view, `task read`) SHALL carry `queued`: true for a pimdir create a sync has not applied yet, its `id` then `null`, false otherwise. This is unfog's one departure from the family, where a queued creation shows in `pimdir queue list` alone: a capture SHALL show in the Inbox at once. Every write's receipt (`task add`, `task update`, `task done`, `task undone`, `task delete`, `gtd capture`, `gtd clarify`) SHALL carry `queued` on every backend, `true` when a sync engine applies the write later, and its text SHALL then say it is queued for the next sync. A create SHALL return as `id` the link id it staged (pimdir STORAGE Annex A.3), never a placeholder.
+Every task listed (a listing, a view, `task read`) SHALL carry `queued`: true for a pimdir create a sync has not applied yet, its `id` then `null`, false otherwise. This is unfog's one departure from the family, where a queued creation shows in `pimdir queue list` alone: a capture SHALL show in the Inbox at once. Every write's receipt (`task add`, `task update`, `task done`, `task undone`, `task delete`, `gtd capture`, `gtd clarify`) SHALL carry `queued` on every backend, `true` when a sync engine applies the write later, and its text SHALL then say it is queued for the next sync. A create SHALL return as `id` the link id it staged, its `UID` (pimdir STORAGE Annex A.4), never a placeholder.
 
 #### Scenario: A capture on pimdir
 - GIVEN an account on the pimdir backend

@@ -102,7 +102,7 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 - [x] .github/workflows/tests.yml: the `features` job; shell.nix with OpenSSL
 - [x] Unit tests opening no socket (checked under `unshare -rn`), the socket one in tests/scope.rs (no tests/proxy.rs: journal)
 - [x] Feature gates on items alone, the configuration's `IgnoredAny` twins kept (journal)
-- [ ] tests/docs.rs (moved to step 12); tests/pimdir-path.sh and tests/radicale.sh kept (journal)
+- [x] tests/docs.rs (landed with step 12); tests/pimdir-path.sh and tests/radicale.sh kept (journal)
 - [x] spec/packaging.md from the delta
 
 ## 11. live-provider-tests
@@ -115,9 +115,9 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 ## 12. the-repository-follows-the-family
 
 - [ ] Haskell files removed from master once the `1.x` branch holds them, the Haskell and Python lines of .gitignore with them; AGENTS.md's "Two generations" section removed, CLAUDE.md added
-- [ ] README, CHANGELOG, MIGRATION.md, SECURITY.md, CONTRIBUTING.md, the src/main.rs header
-- [ ] install.sh, package.nix, release-on-demand.yml
-- [ ] Landed changes moved to cairn/changes/archive/; GUIDE.md references repointed, STORAGE section numbers checked against v1
+- [x] README, CHANGELOG, MIGRATION.md, SECURITY.md, CONTRIBUTING.md, CLAUDE.md, the src/main.rs header
+- [x] install.sh, package.nix, release-on-demand.yml
+- [x] Landed changes moved to cairn/changes/archive/; GUIDE.md references repointed, STORAGE section numbers checked against v1
 - [ ] GUIDELINES conformance table, every scope, attached to the log
 
 ## 13. release-polish

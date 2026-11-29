@@ -11,7 +11,7 @@ The Google part of provider-tests-posteo-google, abandoned on 2026-10-30 when it
 
 ## Why
 
-cairn/changes/gtd-hardening landed on 2026-10-29 with its Google provider box open. io-webdav now addresses a secondary calendar by its path, an event lands in the calendar named, every calendar states VEVENT alone and `MOVE` answers 404 (io-webdav's own live test). unfog's suite authenticates with HTTP Basic only, so it has never run against Google itself.
+cairn/changes/archive/gtd-hardening landed on 2026-10-29 with its Google provider box open. io-webdav now addresses a secondary calendar by its path, an event lands in the calendar named, every calendar states VEVENT alone and `MOVE` answers 404 (io-webdav's own live test). unfog's suite authenticates with HTTP Basic only, so it has never run against Google itself.
 
 ## What
 

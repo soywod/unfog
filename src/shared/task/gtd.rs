@@ -1,11 +1,12 @@
 //! # GTD by categories
 //!
-//! The convention Pimalaya's task consumers share (pimdir GUIDE.md §17):
-//! three reserved `CATEGORIES` values, `inbox`, `waiting` and `someday`,
-//! written as those English literals and compared case-insensitively;
-//! every other category is the person's own. A next action is an open
-//! task carrying none of the three, open being any status but
-//! `COMPLETED` and `CANCELLED`, a task stating no `STATUS` included.
+//! The convention Pimalaya's task consumers share (pimdir
+//! conventions/gtd.md §1): three reserved `CATEGORIES` values, `inbox`,
+//! `waiting` and `someday`, written as those English literals and compared
+//! case-insensitively; every other category is the person's own. A next
+//! action is an open task carrying none of the three, open being any
+//! status but `COMPLETED` and `CANCELLED`, a task stating no `STATUS`
+//! included.
 //!
 //! A writer edits only the three values: every other category stays
 //! where it stood, and every line other than the `CATEGORIES` ones it
@@ -112,7 +113,7 @@ impl GtdView {
         state && filter.iter().all(|wanted| carries(wanted))
     }
 
-    /// The query pimdir's guide spells the view as (GUIDE.md §17), a
+    /// The query pimdir's guide spells the view as (conventions/gtd.md §1), a
     /// filter adding one `category:` term each.
     pub fn query(self, filter: &[String]) -> Result<String> {
         let mut query = String::from("kind:task -status:completed -status:cancelled");
@@ -285,7 +286,7 @@ pub fn edit_categories(ical: &[u8], state: Option<GtdState>, add: &[String]) -> 
 }
 
 /// Sets the GTD state of the VTODO of `ical` to `state` (`None` a next
-/// action) at `now`, as pimdir GUIDE.md §17 writes it: `None` when the
+/// action) at `now`, as pimdir conventions/gtd.md §1 writes it: `None` when the
 /// task is in that state already, whatever the case it spells it in, so
 /// nothing is written; else the state edited (see [`edit_categories`])
 /// and the task revised.
@@ -315,8 +316,8 @@ pub fn set_state(
 }
 
 /// Replaces the person's own categories of the VTODO of `ical` with
-/// `categories`, keeping its GTD state (pimdir GUIDE.md §17): what a plain
-/// `task update --category` writes.
+/// `categories`, keeping its GTD state (pimdir conventions/gtd.md §1):
+/// what a plain `task update --category` writes.
 ///
 /// The new categories land where the first of the person's own stood,
 /// beside the reserved values of that line, else on a new `CATEGORIES`

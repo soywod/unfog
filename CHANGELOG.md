@@ -16,31 +16,26 @@ Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log bu
 - Added the pimdir backend (`pimdir` cargo feature): tasks in a local pimdir store (storage-v1) a sync engine (neverest) fills. A write is queued for the next sync and its text says so, a queued create lists at once with a `null` id and `queued: true` and is edited once a sync applied it, a create of a `UID` the store holds is refused and leaves nothing behind, an edit names the body it read so the sync parks it rather than overwrite a change that landed since, and a body is staged by the store's producer under its staging lock.
 - Added the multi-account TOML configuration, every key checked, the blocks of a backend the build leaves out read as not built, `-c` naming one file per flag, `tls`, `proxy` and `alpn` per account and per backend, and `pimdir.account` naming the account a store shared by several accounts is read as.
 - Added the first-run welcome: a missing configuration shows how to create it from the shipped sample.
-- Added `account list` and `account check`.
-- Added `tasklist list`, `tasklist create` and `tasklist delete`.
+- Added `account list`, `account check` (each backend answered, the TLS a CalDAV block is configured with, exit 3 when one does not answer) and `account capability`.
+- Added `tasklist list`, `tasklist create`, `tasklist update` and `tasklist delete`, a pimdir store refusing the writes coded `unsupported`.
 - Added `task list`, with `--status`, `--due-before` and `--category`.
-- Added `task read`, with `--raw` for the stored bytes.
-- Added `task create` and `task update`, stacking an iCalendar source, the field flags and the composer (`-i`); a write keeps every line it does not name.
+- Added `task read`, with `--raw` for the stored bytes, its JSON carrying `encoding` beside `contents`: the stored text, or its base64 for bytes that are not valid UTF-8.
+- Added `task add` (`task create` a hidden alias) and `task update`, stacking an iCalendar source, the field flags and the composer (`-i`); a write keeps every line it does not name.
 - Added the field flags `--summary`, `--description`, `--start`, `--due`, `--status`, `--priority`, `--category`, `--parent` and `--url`.
 - Added `--alarm` and `--no-alarm`.
 - Added `task done`, `task undone` and `task delete`, gated on the version read.
-- Added the `gtd` family over three reserved categories (`inbox`, `waiting`, `someday`), the convention the Pimalaya app shares: `capture`, `inbox`, `next`, `waiting`, `someday`, `clarify` and `review`, across every configured account.
+- Added the `gtd` family over three reserved categories (`inbox`, `waiting`, `someday`), the convention the Pimalaya app shares: `capture`, `inbox`, `next`, `waiting`, `someday`, `clarify` and `review`, across every configured account, an account a view cannot reach named in its `errors` and the view exiting 3.
 - Added `gtd capture` from a piped mail, its subject the summary and its Message-ID an `ATTACH:mid:` link.
 - Added `gtd clarify --parent`, `--priority`, `--contact`, `--to` and `--to-account`.
 - Added `gtd review`'s long waits and, on pimdir, the waiting tasks whose mail got a reply and the writes the sync parked.
 - Added time entries in the calendar `time.collection` names, in another account's with `time.account`: a start is a VEVENT without an end, a stop the finished one beside it, so what runs is read from them and nothing is edited.
 - Added `import` of a 1.x store: its projects become categories, its starts and stops time entries.
-- Added the backend families: `caldav discover|propfind|mkcalendar|rmcol`, each named after its method, `vdir list|create|rename|delete`, `pimdir status`.
-- Added the parked writes to `pimdir status`, counted per calendar and listed with why.
+- Added the backend families: `caldav discover|propfind|mkcalendar|rmcol`, each named after its method, `vdir list|create|rename|delete`, `pimdir status` (the parked writes and the refusals standing on a task) and `pimdir queue list|show|cancel`, the one way to retract a queued write before the sync applies it.
 - Added a stable error `code` to the `--json` output, a pimdir failure carrying the code the store gives it, and `json-schema`.
 - Added the family's exit statuses: 2 for a refused command line (the `usage-invalid` failure object under `--json`), 3 for a partial outcome (a failed `account check`, a listing leaving an account out).
-- Added the TLS a CalDAV account is configured with to its `account check` row.
-- Added `tasklist update`, changing a tasklist's name, description or colour on vdir and CalDAV, an empty value clearing one; a pimdir store refuses it, as it refuses `tasklist create` and `delete`, now coded `unsupported`.
 - Added the `backend-not-built` refusal: `-b auto` stops on the block of a backend the build leaves out rather than passing it over, naming the cargo feature and the account's built backend, an account of a listing spanning several kept as an item error; `-b` lists every backend unfog knows and refuses one the build leaves out naming its feature.
 - Added the capability tables: each backend declares its level (`full`, `partial`, `server`, `none`) for every capability of the unified API, a verb it does not serve refused coded `capability-missing` before anything connects, `account capability` listing them and the help of each unified leaf ending on a `Backends:` footer.
-- Added the `features` CI job: clippy and the tests over the default features, `--all-features`, no backend, each backend alone, the other TLS providers beside CalDAV and the two local backends together.
 - Added config.sample.toml on the family's shape, every line commented but `default = true`, tested variant by variant, and shipped as share/doc/unfog/config.sample.toml by the Nix package, the release archives and install.sh, where the welcome finds it.
-- Added `pimdir queue list|show|cancel`, as calendula's: every queued and parked row of the account's tasklists by its handle, where one stands, and the one way to retract a queued write before the sync applies it; `pimdir status` and `gtd review` print each parked write in the family's row, `pimdir status` the refusals standing on a task too.
 - Added `repl`, a session running unfog's commands line by line over one account and one `--backend`, and `mcp`, a Model Context Protocol server exposing the unified API as tools, the writes under `--allow-write` and a write touching a task naming an `ATTENDEE` under `--allow-send` as well; inside either, a command reading stdin, the composer and the interactive clarification are refused `stdin-taken`, and in `mcp` a source is never read as a local path.
 - Added `completion` and `manual`.
 
@@ -48,14 +43,12 @@ Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log bu
 
 - Changed the license from BSD-3-Clause to MIT OR Apache-2.0.
 - **BREAKING**: Changed the store: tasks live in a CalDAV calendar, a vdir directory or a pimdir store, no longer in 1.x's event log; `import` reads that log.
-- **BREAKING**: Changed the commands to singular families: `add` is `task add` (`task create` a hidden alias) or `gtd capture`, `edit` is `task update`, `info` is `task read`, `do` is `task done`, `del` is `task delete`, `list` is `task list`.
+- **BREAKING**: Changed the commands to singular families: `add` is `task add` or `gtd capture`, `edit` is `task update`, `info` is `task read`, `do` is `task done`, `del` is `task delete`, `list` is `task list`.
 - **BREAKING**: Changed `start`, `stop` and `status` to `task start`, `task stop` and `task status`, spanning every account.
 - **BREAKING**: Changed `context` to `gtd next --category`.
 - **BREAKING**: Changed a project to a plain category.
 - Changed a task id to a handle or a `UID` prefix, the short id a listing prints telling apart every task of every account.
-- **BREAKING**: Changed the JSON output to print every key, `null` when absent, and every write receipt to carry `queued`, `true` when a sync engine applies the write later.
-- **BREAKING**: Changed `task read --json` to carry `encoding` beside `contents`: the stored text, or its base64 for bytes that are not valid UTF-8, never decoded lossily.
-- **BREAKING**: Changed an account a listing spanning several could not reach (the views, `gtd review`, `worktime`, `task status`) to an `errors` entry of `kind` `unreached` and exit status 3, replacing `unreached` and its stderr warning.
+- **BREAKING**: Changed the JSON output to the family's: every key printed, `null` when absent, every write receipt carrying `queued`, `true` when a sync engine applies the write later.
 - Changed every text a server or a file provides to be defused before it reaches the terminal, the JSON keeping it exact.
 - Changed install.sh to the family's POSIX one: `PREFIX` and `DESTDIR`, the archive of the machine's target, the sample beside the binary.
 

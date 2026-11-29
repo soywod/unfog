@@ -63,18 +63,20 @@
 //! A task is addressed by its item's handle or by a prefix of its `UID`,
 //! dashes ignored, as unfog 1.x did ([`shared::task::find`]).
 //!
-//! ## Four command families
+//! ## Five command families
 //!
-//! The command tree ([`cli`]) is split into four groups, in this order.
+//! The command tree ([`cli`]) is split into five groups, in this order.
 //! The `gtd` family (`capture`, `inbox`, `next`, `waiting`, `someday`,
 //! `clarify`, `review`) is the method unfog serves, across every
 //! account. The unified API (`tasklist`, `task`, `worktime`,
 //! `import`) is the portable surface, `task start`, `task stop` and
 //! `task status` tracking time across every account.
 //! The protocol-specific APIs (`caldav`, `pimdir`, `vdir`) each expose what
-//! only one backend has, gated behind its own cargo feature. The meta
-//! commands (`account`, `completion`, `manual`, `json-schema`)
-//! inspect the configuration and generate the shell integration.
+//! only one backend has, gated behind its own cargo feature. The sessions
+//! ([`repl`], [`mcp`]) run the commands over stdin, on pimalaya-cli's
+//! shared cores. The meta commands (`account`, `completion`, `manual`,
+//! `json-schema`) inspect the configuration and generate the shell
+//! integration.
 //!
 //! ## Backend selection
 //!
@@ -93,22 +95,26 @@
 //!
 //! ## Configuration
 //!
-//! Configuration is loaded by pimalaya-config from the first existing
-//! canonical path, or from `-c`, one path per flag, with later paths
-//! deep-merged on top of the first. The schema is multi-account: a
-//! top-level block plus named account blocks, each carrying an optional
-//! sub-block per backend, and the global block is folded under the
-//! selected account.
+//! Configuration is loaded by pimalaya-config from every existing
+//! canonical path, each a layer deep-merged on the ones before, or from
+//! `-c`, one path per flag. The schema is multi-account: a top-level block
+//! plus named account blocks, each carrying an optional sub-block per
+//! backend, and the global block is folded under the selected account.
+//! Every block refuses a key it does not read.
 //!
-//! unfog never writes a configuration: a missing one fails naming the
-//! path and the sample, and a bare `unfog` prints the help.
+//! unfog never writes a configuration: a missing one meets a person with
+//! pimalaya-cli's welcome, naming the path and the shipped sample, and a
+//! script with a failure saying the same.
 //!
 //! ## Output
 //!
 //! All data and errors go to stdout through the printer, with `--json`
 //! switching every command to JSON; stderr carries logs and prompts only.
 //! A command returns a `Serialize + Display` value rather than printing
-//! inline, and each command's doc comment is its help text.
+//! inline, and each command's doc comment is its help text. A run exits
+//! 0 on success, 1 on a failure, 2 on a refused command line and 3 on a
+//! partial outcome (a listing leaving an account out, a failed check),
+//! each failure coded by [`error::ErrorCode`].
 
 mod account;
 mod backend;
