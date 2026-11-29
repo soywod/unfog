@@ -107,8 +107,8 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 
 ## 11. live-provider-tests
 
-- [ ] tests/fastmail.rs and tests/google.rs with tests/common.rs, the cases of tests/caldav.rs and of provider-tests-google among them
-- [ ] The `live` job of tests.yml, weekly and by hand
+- [ ] tests/fastmail.rs written (credentialed checked on Radicale, journal); tests/google.rs and the cases of tests/caldav.rs and of provider-tests-google left
+- [x] The `live` job of tests.yml, weekly and by hand
 - [ ] (owner) the go for each live run, on the Fastmail and Google test accounts alone
 - [ ] tests/live.sh and tests/live-guard.py removed once every case runs in Rust; provider-tests-google closed
 

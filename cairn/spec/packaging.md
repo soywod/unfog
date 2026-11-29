@@ -36,3 +36,7 @@ Dependencies SHALL name released versions; a `[patch.crates-io]` entry is allowe
 ### Requirement: The sample ships beside the binary
 
 The Nix package SHALL install config.sample.toml as share/doc/unfog/config.sample.toml, the release archives SHALL carry it with the share/ of the build they come from, and install.sh SHALL copy it to the same path under its prefix when the downloaded archive holds it, so the first-run welcome copies it rather than downloading it (config, A missing configuration meets a person with the welcome).
+
+### Requirement: Live provider suites
+
+The binary SHALL carry an ignored integration suite per provider storing to-dos, tests/fastmail.rs today, with an `anonymous` module touching no account (a made-up user on a reserved domain, its refusal checked) and a `credentialed` one reading `UNFOG_FASTMAIL_USER` and `UNFOG_FASTMAIL_PASSWORD`, `UNFOG_FASTMAIL_SERVER` pointing it at another CalDAV server. The `live` job of .github/workflows/tests.yml SHALL run them weekly and by hand, never on push, the credentialed step in the upstream repository alone and once its secrets exist. A credentialed test SHALL work in the long-lived tasklist `pimalaya-live-unfog-tasks`, create it only when absent, never delete it, run serially, and clear the tasks it owns (their summary prefixed `pimalaya-live-unfog `) at its start and end. No assertion SHALL print a secret or what a listing holds beside the suite's own tasks.

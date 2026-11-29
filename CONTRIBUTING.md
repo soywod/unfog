@@ -60,3 +60,18 @@ tests/caldav.rs runs the built binary against a CalDAV server and is ignored unl
 tests/radicale.sh &
 UNFOG_E2E_URL=http://127.0.0.1:5243/ nix develop --command cargo test --test caldav -- --ignored
 ```
+
+## Testing against a real provider
+
+tests/fastmail.rs runs the built binary against Fastmail's CalDAV server, ignored unless `--ignored` is given; CI runs it weekly and by hand (`gh workflow run tests.yml`), never on push. The `anonymous` tests use a made-up user and touch no account:
+
+```sh
+nix develop --command cargo test --test fastmail -- --ignored anonymous::
+```
+
+The `credentialed` tests read `UNFOG_FASTMAIL_USER` and `UNFOG_FASTMAIL_PASSWORD`, an app password of the Pimalaya test account, and work in its long-lived tasklist `pimalaya-live-unfog-tasks`. Load the password into the variable from your secret store, keep `RUST_LOG` at `debug` at most, and run them serially. `UNFOG_FASTMAIL_SERVER` points them at the local Radicale instead:
+
+```sh
+UNFOG_FASTMAIL_SERVER=http://127.0.0.1:5243/ UNFOG_FASTMAIL_USER=test UNFOG_FASTMAIL_PASSWORD=test \
+  nix develop --command cargo test --test fastmail -- --ignored credentialed::
+```
