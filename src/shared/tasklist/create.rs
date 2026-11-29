@@ -10,7 +10,7 @@ use pimalaya_cli::{printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::shared::client::TaskClient;
+use crate::{capability::Capability, shared::client::TaskClient};
 
 /// Create a new tasklist.
 ///
@@ -37,6 +37,15 @@ pub struct TasklistCreateCommand {
 
 impl TasklistCreateCommand {
     pub fn execute(self, printer: &mut impl Printer, mut client: TaskClient) -> Result<()> {
+        let mut capabilities = vec![Capability::TasklistCreate];
+        if self.description.is_some() {
+            capabilities.push(Capability::TasklistDescription);
+        }
+        if self.color.is_some() {
+            capabilities.push(Capability::TasklistColor);
+        }
+        client.require(&capabilities)?;
+
         let id = client.create_tasklist(
             &self.id,
             &self.name,

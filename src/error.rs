@@ -44,6 +44,11 @@ pub enum ErrorCode {
     /// loaded unread: the caller rebuilds with its cargo feature, or picks
     /// another backend of the account with `--backend`.
     BackendNotBuilt,
+    /// The backend the command runs against does not serve the verb or a
+    /// flag it was given (`account capability` lists what it serves):
+    /// nothing was reached; the message names a backend of the account
+    /// serving it, which `--backend` selects.
+    CapabilityMissing,
     /// No task of the scope has the handle or the `UID` prefix the
     /// command names.
     TaskNotFound,

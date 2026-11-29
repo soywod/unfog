@@ -1,6 +1,6 @@
 //! # Task
 //!
-//! The VTODO projection over the shared items, and the `task` command
+//! The VTODO projection over the unified items, and the `task` command
 //! family built on it.
 //!
 //! A collection may mix component kinds, so the `task` commands read the

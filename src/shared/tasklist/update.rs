@@ -7,7 +7,10 @@ use anyhow::Result;
 use clap::Parser;
 use pimalaya_cli::printer::Printer;
 
-use crate::shared::{client::TaskClient, receipt::IdReceipt, tasklist::TasklistDiff};
+use crate::{
+    capability::Capability,
+    shared::{client::TaskClient, receipt::IdReceipt, tasklist::TasklistDiff},
+};
 
 /// Update a tasklist's name, description or colour.
 ///
@@ -35,6 +38,18 @@ pub struct TasklistUpdateCommand {
 
 impl TasklistUpdateCommand {
     pub fn execute(self, printer: &mut impl Printer, mut client: TaskClient) -> Result<()> {
+        let mut capabilities = Vec::new();
+        if self.name.is_some() {
+            capabilities.push(Capability::TasklistUpdate);
+        }
+        if self.description.is_some() {
+            capabilities.push(Capability::TasklistDescription);
+        }
+        if self.color.is_some() {
+            capabilities.push(Capability::TasklistColor);
+        }
+        client.require(&capabilities)?;
+
         let cleared = |value: String| (!value.is_empty()).then_some(value);
         let diff = TasklistDiff {
             name: self.name,

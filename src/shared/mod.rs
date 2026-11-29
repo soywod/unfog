@@ -1,11 +1,11 @@
-//! # Shared API
+//! # Unified API
 //!
-//! The cross-protocol surface: unfog's own least-common-denominator
-//! types, the dispatcher over the backends, and the command families built
-//! on them.
+//! The cross-protocol surface: unfog's own unified types, the dispatcher
+//! over the backends, and the command families built on them.
 //!
-//! An operation only reaches this surface when every compiled backend can
-//! serve it; what only one of them exposes lives in its protocol module.
+//! The surface is the union of what the backends serve, each declaring
+//! its level per capability (src/capability.rs); a verb whose result
+//! differs on one backend lives in that backend's protocol module.
 
 pub mod arg;
 pub mod client;

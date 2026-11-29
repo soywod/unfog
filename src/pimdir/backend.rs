@@ -734,7 +734,7 @@ impl PimdirBackend {
             })
     }
 
-    /// Projects a stored item onto the shared type, body when local.
+    /// Projects a stored item onto the unified type, body when local.
     ///
     /// Empty contents mean two things and only one is ordinary: the
     /// sync has not hydrated the item, or its object's blob is gone,
@@ -896,7 +896,7 @@ fn ruled_out(stored: &PimdirItem, kind: Option<IcalComponentKind>, restaged: &[i
 }
 
 /// The page a streamed listing keeps: 1-indexed, a `None` size keeping
-/// every match, as the shared `paginate` cuts a whole list.
+/// every match, as the unified `paginate` cuts a whole list.
 struct Window<T> {
     /// Matches still to pass over before the page starts.
     skip: usize,
@@ -1248,7 +1248,7 @@ mod tests {
         assert!(!ruled_out(&task, Some(IcalComponentKind::VEvent), &[1]));
     }
 
-    /// The shared view of an item the sync has not hydrated.
+    /// The unified view of an item the sync has not hydrated.
     fn undownloaded() -> TaskItem {
         TaskItem {
             id: Some("1".into()),

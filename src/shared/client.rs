@@ -1,15 +1,15 @@
 //! # Task client
 //!
-//! The cross-protocol dispatcher the shared commands run on.
+//! The cross-protocol dispatcher the unified commands run on.
 //!
 //! One variant per compiled-in backend, a value always holding exactly one,
 //! picked from the account configuration by the `--backend` flag. Each method
 //! dispatches to the active backend, whose glue lives in that protocol
 //! module's backend submodule.
 //!
-//! The surface is a strict least-common-denominator: an operation only
-//! appears here when every backend can serve it, and anything narrower
-//! belongs to a protocol-specific subcommand.
+//! The surface is the union of what the backends serve, each declaring
+//! its level per capability (src/capability.rs): a verb a backend does
+//! not serve is refused coded `capability-missing` before it connects.
 
 use std::path::{Path, PathBuf};
 
@@ -23,6 +23,7 @@ use log::debug;
 use crate::{
     account::context::Account,
     backend::Backend,
+    capability::{self, Capability},
     cli::resolve_account,
     config::{AccountConfig, Config},
     error::{self, ErrorCode, coded},
@@ -47,6 +48,9 @@ pub struct TaskClient {
     inner: Option<BackendClient>,
     /// The account the command runs against, config already merged.
     pub account: Account,
+    /// The backends the account configures and this build serves, in
+    /// the order `auto` tries them, which a refusal names.
+    configured: Vec<&'static str>,
 }
 
 /// The backend a command runs against: the first block the account
@@ -149,10 +153,32 @@ impl TaskClient {
             config: config_,
             inner: None,
             account,
+            configured,
         })
     }
 
-    /// Resolves the account a shared command runs against, and selects
+    /// The name of the backend the client speaks to, as `--backend`
+    /// spells it.
+    pub fn backend_name(&self) -> &'static str {
+        match &self.config {
+            #[cfg(not(any(feature = "vdir", feature = "caldav", feature = "pimdir")))]
+            BackendConfig::Unused(never) => match *never {},
+            #[cfg(feature = "vdir")]
+            BackendConfig::Vdir(_) => "vdir",
+            #[cfg(feature = "caldav")]
+            BackendConfig::Caldav(_) => "caldav",
+            #[cfg(feature = "pimdir")]
+            BackendConfig::Pimdir(_) => "pimdir",
+        }
+    }
+
+    /// Fails with `capability-missing` on the first of `capabilities`
+    /// the backend does not serve, before anything connects.
+    pub fn require(&self, capabilities: &[Capability]) -> Result<()> {
+        capability::require(self.backend_name(), &self.configured, capabilities)
+    }
+
+    /// Resolves the account a unified command runs against, and selects
     /// the backend serving it.
     pub fn resolve(
         config_paths: &[PathBuf],

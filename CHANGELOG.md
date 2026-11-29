@@ -37,6 +37,7 @@ Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log bu
 - Added the TLS a CalDAV account is configured with to its `account check` row.
 - Added `tasklist update`, changing a tasklist's name, description or colour on vdir and CalDAV, an empty value clearing one; a pimdir store refuses it, as it refuses `tasklist create` and `delete`, now coded `unsupported`.
 - Added the `backend-not-built` refusal: `-b auto` stops on the block of a backend the build leaves out rather than passing it over, naming the cargo feature and the account's built backend, an account of a listing spanning several kept as an item error; `-b` lists every backend unfog knows and refuses one the build leaves out naming its feature.
+- Added the capability tables: each backend declares its level (`full`, `partial`, `server`, `none`) for every capability of the unified API, a verb it does not serve refused coded `capability-missing` before anything connects, `account capability` listing them and the help of each unified leaf ending on a `Backends:` footer.
 - Added `completion` and `manual`.
 
 ### Changed

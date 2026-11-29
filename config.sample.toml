@@ -71,7 +71,7 @@ default = true
 # --------------------------------------------------------------------------------
 # Backend selection
 #
-# An account may carry several backend blocks. The shared commands (`tasklist`,
+# An account may carry several backend blocks. The unified commands (`tasklist`,
 # `task`, `import`) use the first configured one in unfog's priority order:
 # vdir, pimdir, caldav, which prefers a local read to a network round-trip.
 #

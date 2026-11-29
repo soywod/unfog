@@ -105,7 +105,7 @@ pub enum UnfogCommand {
     JsonSchema(JsonSchemaCommand),
 }
 
-/// The global config and the active account's, for a shared command.
+/// The global config and the active account's, for a unified command.
 ///
 /// The account `account_name` names, else the one marked default; a
 /// missing configuration fails naming the path and the sample.

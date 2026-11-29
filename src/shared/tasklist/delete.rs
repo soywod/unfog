@@ -11,7 +11,7 @@ use pimalaya_cli::{printer::Printer, sanitize::text};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::shared::client::TaskClient;
+use crate::{capability::Capability, shared::client::TaskClient};
 
 /// Delete the given tasklist and every task it contains.
 ///
@@ -28,6 +28,7 @@ pub struct TasklistDeleteCommand {
 
 impl TasklistDeleteCommand {
     pub fn execute(self, printer: &mut impl Printer, mut client: TaskClient) -> Result<()> {
+        client.require(&[Capability::TasklistDelete])?;
         client.delete_tasklist(&self.id)?;
         printer.out(TasklistDeleteOutput { id: self.id })
     }

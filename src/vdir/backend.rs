@@ -1,7 +1,7 @@
 //! # Vdir backend
 //!
 //! The shared-API adapter over a vdir home directory, projecting
-//! [`io_vdir`]'s collections and items onto the shared types.
+//! [`io_vdir`]'s collections and items onto the unified types.
 //!
 //! A collection directory is a tasklist, its marker files carry the
 //! display name, description and color, and each `.ics` file is an
@@ -186,7 +186,7 @@ impl VdirBackend {
     }
 }
 
-/// Projects a vdir collection onto the shared [`Tasklist`].
+/// Projects a vdir collection onto the unified [`Tasklist`].
 ///
 /// The directory name stands in when no display name marker is set.
 fn tasklist_from(collection: VdirCollection) -> Tasklist {
@@ -204,7 +204,7 @@ fn tasklist_from(collection: VdirCollection) -> Tasklist {
     }
 }
 
-/// Projects a vdir item onto the shared [`TaskItem`].
+/// Projects a vdir item onto the unified [`TaskItem`].
 fn item_from(tasklist_id: &str, item: VdirItem) -> TaskItem {
     TaskItem {
         id: Some(item.id().unwrap_or_default().to_owned()),

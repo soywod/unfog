@@ -28,15 +28,18 @@
 //! ## The cross-protocol layer unfog owns
 //!
 //! There is no aggregator crate between the CLI and the io-* libraries.
-//! unfog owns its own least-common-denominator types
+//! unfog owns its own unified types
 //! ([`shared::tasklist::Tasklist`], [`shared::item::TaskItem`]) and its own
 //! dispatcher ([`shared::client::TaskClient`]), holding exactly one
 //! backend. The shape is calendula's, copied rather than shared.
 //!
 //! Each protocol module carries a backend submodule adapting that library
-//! to the shared surface, so an operation only reaches the shared API when
-//! every backend can serve it. The three backends speak iCalendar natively
-//! and store a task's bytes verbatim.
+//! to the unified surface. The unified API is the union of what the
+//! backends serve, each declaring its level per capability
+//! ([`capability`]): a verb a backend does not serve is refused coded
+//! `capability-missing` before anything connects, and `account capability`
+//! lists them. The three backends speak iCalendar natively and store a
+//! task's bytes verbatim.
 //!
 //! ## Tasks, GTD, and time entries
 //!
@@ -65,7 +68,7 @@
 //! The command tree ([`cli`]) is split into four groups, in this order.
 //! The `gtd` family (`capture`, `inbox`, `next`, `waiting`, `someday`,
 //! `clarify`, `review`) is the method unfog serves, across every
-//! account. The shared API (`tasklist`, `task`, `worktime`,
+//! account. The unified API (`tasklist`, `task`, `worktime`,
 //! `import`) is the portable surface, `task start`, `task stop` and
 //! `task status` tracking time across every account.
 //! The protocol-specific APIs (`caldav`, `pimdir`, `vdir`) each expose what
@@ -75,10 +78,11 @@
 //!
 //! ## Backend selection
 //!
-//! The shared commands target the backend the global `--backend` flag
+//! The unified commands target the backend the global `--backend` flag
 //! picks ([`backend::Backend`]). Its default, `auto`, takes the first
-//! configured-and-compiled backend in the order vdir, pimdir, CalDAV: a
-//! local read before a network round-trip.
+//! configured backend in the order vdir, pimdir, CalDAV, a local read
+//! before a network round-trip, and stops on one this build leaves out
+//! (`backend-not-built`) rather than passes it over.
 //!
 //! ## Import of the 1.x store
 //!
@@ -110,6 +114,7 @@ mod account;
 mod backend;
 #[cfg(feature = "caldav")]
 mod caldav;
+mod capability;
 mod cli;
 mod config;
 mod error;

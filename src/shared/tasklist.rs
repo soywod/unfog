@@ -3,7 +3,7 @@
 //! The collection shared by every backend, and the `tasklist` command
 //! family built on it.
 //!
-//! [`Tasklist`] is unfog's own least-common-denominator shape, no library
+//! [`Tasklist`] is unfog's own unified shape, no library
 //! sitting between the CLI and the io-* crates. Each backend adapter projects
 //! its native collection onto it: a calendar taking VTODOs, a vdir
 //! collection, a pimdir collection.

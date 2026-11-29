@@ -11,6 +11,7 @@ use pimalaya_cli::printer::Printer;
 
 use crate::{
     backend::Backend,
+    capability,
     scope::Scope,
     shared::{
         client::TaskClient,
@@ -26,7 +27,7 @@ use crate::{
     time::track::{StartCommand, StatusCommand, StopCommand},
 };
 
-/// Shared API to manage tasks.
+/// Unified API to manage tasks.
 ///
 /// Every subcommand taking a task takes the handle of the item holding
 /// it, or a prefix of its UID, dashes ignored, and finds it across every
@@ -35,16 +36,23 @@ use crate::{
 /// too; `list` and `add` work on one tasklist of one account.
 #[derive(Debug, Subcommand)]
 pub enum TaskCommand {
-    #[command(visible_alias = "ls")]
+    #[command(visible_alias = "ls", after_long_help = capability::help("task", "list"))]
     List(TaskListCommand),
+    #[command(after_long_help = capability::help("task", "read"))]
     Read(TaskReadCommand),
-    #[command(alias = "create")]
+    #[command(alias = "create", after_long_help = capability::help("task", "add"))]
     Add(TaskCreateCommand),
+    #[command(after_long_help = capability::help("task", "update"))]
     Update(TaskUpdateCommand),
+    #[command(after_long_help = capability::help("task", "done"))]
     Done(TaskDoneCommand),
+    #[command(after_long_help = capability::help("task", "undone"))]
     Undone(TaskUndoneCommand),
+    #[command(after_long_help = capability::help("task", "delete"))]
     Delete(TaskDeleteCommand),
+    #[command(after_long_help = capability::help("task", "start"))]
     Start(StartCommand),
+    #[command(after_long_help = capability::help("task", "stop"))]
     Stop(StopCommand),
     Status(StatusCommand),
 }

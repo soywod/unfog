@@ -72,10 +72,10 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 ## 6. the-verbs-are-the-familys
 
 - [x] `task add` with `create` hidden; `tasklist update` on the three backends; `caldav propfind`, `mkcalendar` and `rmcol`
-- [ ] src/capability.rs: the registry, `capability-missing` before connecting, `account capability`, the `Backends:` help footer
+- [x] src/capability.rs: the registry, `capability-missing` before connecting, `account capability`, the `Backends:` help footer
 - [x] src/backend.rs: `auto` never falling through, `backend-not-built`, a `--backend` the build leaves out refused by the command line
-- [ ] "shared API" renamed "unified API" in the code, the help and the specs
-- [ ] tests/capability.rs, tests/help.rs
+- [x] "shared API" renamed "unified API" in the code, the help and the specs
+- [x] tests/capability.rs (the footer test in it, no tests/help.rs: journal), tests/backend.rs, tests/tasklist.rs
 
 ## 7. pimdir-reads-and-retracts-its-queue
 

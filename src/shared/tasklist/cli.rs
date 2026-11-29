@@ -7,21 +7,27 @@ use anyhow::Result;
 use clap::Subcommand;
 use pimalaya_cli::printer::Printer;
 
-use crate::shared::{
-    client::TaskClient,
-    tasklist::{
-        create::TasklistCreateCommand, delete::TasklistDeleteCommand, list::TasklistListCommand,
-        update::TasklistUpdateCommand,
+use crate::{
+    capability,
+    shared::{
+        client::TaskClient,
+        tasklist::{
+            create::TasklistCreateCommand, delete::TasklistDeleteCommand,
+            list::TasklistListCommand, update::TasklistUpdateCommand,
+        },
     },
 };
 
-/// Shared API to manage the tasklists of the active account.
+/// Unified API to manage the tasklists of the active account.
 #[derive(Debug, Subcommand)]
 pub enum TasklistCommand {
-    #[command(visible_alias = "ls")]
+    #[command(visible_alias = "ls", after_long_help = capability::help("tasklist", "list"))]
     List(TasklistListCommand),
+    #[command(after_long_help = capability::help("tasklist", "create"))]
     Create(TasklistCreateCommand),
+    #[command(after_long_help = capability::help("tasklist", "update"))]
     Update(TasklistUpdateCommand),
+    #[command(after_long_help = capability::help("tasklist", "delete"))]
     Delete(TasklistDeleteCommand),
 }
 

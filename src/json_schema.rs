@@ -50,6 +50,10 @@ pub fn registry() -> JsonSchemaRegistry {
     insert!("unfog-account-list", AccountListOutput);
     insert!("unfog-account-check", AccountCheckOutput<ErrorCode>);
     insert!(
+        "unfog-account-capability",
+        pimalaya_cli::capability::AccountCapabilityOutput
+    );
+    insert!(
         "unfog-tasklist-list",
         crate::shared::tasklist::list::TasklistListOutput
     );

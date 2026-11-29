@@ -11,6 +11,7 @@ use pimalaya_cli::printer::Printer;
 
 use crate::{
     backend::Backend,
+    capability,
     gtd::{
         capture::CaptureCommand,
         clarify::ClarifyCommand,
@@ -27,12 +28,15 @@ use crate::{
 /// narrows it to one.
 #[derive(Debug, Subcommand)]
 pub enum GtdCommand {
+    #[command(after_long_help = capability::help("gtd", "capture"))]
     Capture(CaptureCommand),
     Inbox(InboxCommand),
     Next(NextCommand),
     Waiting(WaitingCommand),
     Someday(SomedayCommand),
+    #[command(after_long_help = capability::help("gtd", "clarify"))]
     Clarify(ClarifyCommand),
+    #[command(after_long_help = capability::help("gtd", "review"))]
     Review(ReviewCommand),
 }
 

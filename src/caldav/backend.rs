@@ -2,7 +2,7 @@
 //!
 //! The shared-API adapter over a connected [`WebdavClientStd`], whose
 //! calendar home-set is already resolved. It projects RFC 4791
-//! calendars and calendar object resources onto the shared types.
+//! calendars and calendar object resources onto the unified types.
 //!
 //! Item ids are the resource names the server returned verbatim, so an
 //! id a listing showed addresses the same resource on every verb. The
@@ -301,7 +301,7 @@ fn takes_vtodo(calendar: &CaldavCalendar) -> bool {
             .any(|component| component.eq_ignore_ascii_case("VTODO"))
 }
 
-/// Projects a CalDAV calendar onto the shared [`Tasklist`].
+/// Projects a CalDAV calendar onto the unified [`Tasklist`].
 ///
 /// The collection id stands in when the server sets no display name.
 fn tasklist_from(calendar: CaldavCalendar) -> Tasklist {
@@ -317,7 +317,7 @@ fn tasklist_from(calendar: CaldavCalendar) -> Tasklist {
     }
 }
 
-/// Projects a CalDAV multistatus entry onto the shared [`TaskItem`].
+/// Projects a CalDAV multistatus entry onto the unified [`TaskItem`].
 fn item_from(tasklist_id: &str, entry: CaldavItemEntry) -> TaskItem {
     TaskItem {
         id: Some(entry.id),

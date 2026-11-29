@@ -16,7 +16,7 @@ use crate::caldav::client::CaldavClient;
 
 /// List the CalDAV calendars under the resolved home-set.
 ///
-/// Unlike the shared listing, this shows what only CalDAV carries: the
+/// Unlike the unified listing, this shows what only CalDAV carries: the
 /// collection change tag, the sync token an incremental sync starts
 /// from, and the component kinds the server accepts.
 ///

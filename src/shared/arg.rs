@@ -1,6 +1,6 @@
 //! # Shared arguments
 //!
-//! Clap arguments reused across the shared API commands.
+//! Clap arguments reused across the unified API commands.
 
 use clap::Parser;
 
