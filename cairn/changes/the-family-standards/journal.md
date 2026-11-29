@@ -9,7 +9,29 @@ Owner's grant: unsigned local commits on master, no push, no tag, no publish, no
 
 ## Summary
 
-(written at the end of the run)
+Seventeen unsigned local commits on master over 116ec9f, this summary the last, nothing pushed, tagged or published, no live run. Each commit was built and checked (fmt, clippy `-D warnings`, the tests; from step 10 on, the sets of the `features` job), every regression test checked red against an earlier binary built from `git archive` in the scratchpad, as each step's log says.
+
+| Step | Commits | State |
+| --- | --- | --- |
+| 1. proposal | 59d9b88 | done |
+| 2. the wizard leaves, released dependencies | 009715b | done |
+| 3. time entries are events | 2f940a5 | done |
+| 4. the configuration follows the family | 82b01ae | done |
+| 5. the outputs follow the family | c17b277, 0579267, 82559dc | done but one box: a truncated or unreadable CalDAV listing stays a warning |
+| 6. the verbs are the family's | ce340e7, 39cc728, 8740dbc | done |
+| 7. pimdir reads and retracts its queue | 787381c | done |
+| 8. the shared REPL and MCP | d1865bc | done, no session object (each line resolves afresh) |
+| 9. the sample is tested and shipped | 2efc102 | done |
+| 10. every feature set builds clean | 66de9ef | done, run before 7, 8 and 9 |
+| 11. live provider tests | ee8add1 | Fastmail suite and the `live` job only; Google, the move of tests/caldav.rs and the retirement of live.sh parked |
+| 12. the repository follows the family | fa2bd32 | done but the Haskell removal (owner's ruling) and the GUIDELINES table |
+| 13. release polish | | the owner's |
+
+Found and fixed on the way, each logged: a source of two tasks written as one item (now `task-invalid`); pimdir's `tasklist create|delete` refusal uncoded (now `unsupported`); `auto` passing over a backend left out of the build; a view dropping such an account silently; `account check` failing on it; a composer refused in a session only after "No composer configured"; two STORAGE citations to the wrong annex.
+
+Decisions the owner did not make, each a journal line below: the D7 details (the stop carrying the whole span, the sweep of closed starts); `tasklist update` printing `{id}`; an unbuilt account of a scope as an item error; `rmcol` without a `delete` alias; the parked row taking calendula's status shape; no client kept across REPL lines or MCP calls; Google's live suite parked.
+
+For the owner: the repository's home (the URLs say pimalaya/unfog, the remote is soywod/unfog, and the Haskell files wait on it); the go for the first Fastmail live run (secrets `UNFOG_FASTMAIL_USER` and `UNFOG_FASTMAIL_PASSWORD`); pimdir's conventions/gtd.md citing an Annex A.2 rule for `fn` that storage-v1 does not state; the GUIDELINES conformance table; step 13.
 
 ## Lines
 
