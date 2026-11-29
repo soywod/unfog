@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use anyhow::{Result, anyhow, bail};
 use ical::component::IcalComponentKind;
 use log::debug;
-use pimalaya_cli::error::ItemError;
+use pimalaya_cli::error::{ItemError, code_of};
 use pimalaya_config::toml::TomlConfig;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -24,7 +24,7 @@ use crate::{
     cli::load_config,
     config::Config,
     error::{
-        ErrorCode::{self, TaskAmbiguous, TaskNotFound},
+        ErrorCode::{self, BackendNotBuilt, TaskAmbiguous, TaskNotFound},
         coded,
     },
     shared::{
@@ -103,7 +103,10 @@ impl Scope {
     /// lets in: that one alone when given, else every account.
     ///
     /// An account carrying no backend `backend` allows is left out, unless
-    /// it is the one named; a scope left with no account is refused.
+    /// it is the one named; one whose backend this build leaves out is kept
+    /// as an item error, `backend-not-built`, a listing printing it with
+    /// what it read elsewhere; a scope left with no account is refused, by
+    /// that refusal when one was.
     pub fn resolve(
         config_paths: &[PathBuf],
         account_name: Option<&str>,
@@ -126,6 +129,8 @@ impl Scope {
         names.sort();
 
         let mut accounts = Vec::with_capacity(names.len());
+        let mut left_out = Vec::new();
+        let mut not_built = None;
         let all = config.clone();
 
         for (_, name) in names {
@@ -141,6 +146,15 @@ impl Scope {
                     client,
                     extra: false,
                 }),
+                Err(err) if account_name.is_none() && code_of(&err) == Some(BackendNotBuilt) => {
+                    debug!("leaving account `{name}` out, its backend is not built: {err}");
+                    left_out.push(Unreached {
+                        error: ItemError::new(None, &err),
+                        kind: UnreachedKind::Unreached,
+                        account: name,
+                    });
+                    not_built.get_or_insert(err);
+                }
                 Err(err) if account_name.is_none() => {
                     debug!("leaving account `{name}` out: {err}");
                 }
@@ -149,6 +163,10 @@ impl Scope {
         }
 
         if accounts.is_empty() {
+            if let Some(err) = not_built {
+                return Err(err);
+            }
+
             bail!("No account configured with a backend matching `{backend}`");
         }
 
@@ -157,7 +175,7 @@ impl Scope {
             config: all,
             backend,
             snapshot: None,
-            unreached: Vec::new(),
+            unreached: left_out,
         })
     }
 
@@ -280,7 +298,7 @@ impl Scope {
                 }
             }
 
-            self.unreached = unreached;
+            self.unreached.extend(unreached);
             self.snapshot = Some(found);
         }
 

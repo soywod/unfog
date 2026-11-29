@@ -36,6 +36,7 @@ Unfog 2 is a rewrite in Rust. Tasks are no longer kept in 1.x's own event log bu
 - Added the family's exit statuses: 2 for a refused command line (the `usage-invalid` failure object under `--json`), 3 for a partial outcome (a failed `account check`, a listing leaving an account out).
 - Added the TLS a CalDAV account is configured with to its `account check` row.
 - Added `tasklist update`, changing a tasklist's name, description or colour on vdir and CalDAV, an empty value clearing one; a pimdir store refuses it, as it refuses `tasklist create` and `delete`, now coded `unsupported`.
+- Added the `backend-not-built` refusal: `-b auto` stops on the block of a backend the build leaves out rather than passing it over, naming the cargo feature and the account's built backend, an account of a listing spanning several kept as an item error; `-b` lists every backend unfog knows and refuses one the build leaves out naming its feature.
 - Added `completion` and `manual`.
 
 ### Changed

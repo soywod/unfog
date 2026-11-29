@@ -142,6 +142,7 @@ A failure a caller is expected to act on SHALL carry a stable kebab-case code, f
 | Code | Raised when |
 | --- | --- |
 | `account-missing`, `account-default-missing`, `account-default-several` | the account cannot be resolved (config) |
+| `backend-not-built` | the account's first block, or the one `-b` names, is of a backend this build leaves out (backends) |
 | `task-not-found` | no task of the scope has that handle or `UID` prefix, the accounts unreached named when some were; a pimdir item id naming no item |
 | `task-ambiguous` | a `UID` prefix names several tasks, the message naming them |
 | `task-invalid` | a source or a task to edit holds no VTODO, or several that are not one recurring task |

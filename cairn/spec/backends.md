@@ -10,7 +10,12 @@ Where unfog keeps tasks: CalDAV through io-webdav, a vdir directory, and a pimdi
 
 ### Requirement: Backends
 
-The CalDAV, vdir and pimdir backends SHALL store a task's iCalendar bytes verbatim and return them verbatim, as calendula's do. Without `-b/--backend`, the first configured backend SHALL win, in the order vdir, pimdir, CalDAV.
+The CalDAV, vdir and pimdir backends SHALL store a task's iCalendar bytes verbatim and return them verbatim, as calendula's do. Without `-b/--backend` (`auto`), the first block the account configures SHALL win, in the order vdir, pimdir, CalDAV; a block of a backend this build leaves out SHALL stop `auto` rather than be passed over, refused coded `backend-not-built` naming the cargo feature and the account's built backend `--backend` reaches instead, so a configuration reaches the same backend in every build or fails saying why. In a scope spanning several accounts such an account SHALL be kept as an item error of the listing (commands, Every key prints), the scope refused by it when no other account is left. `-b` SHALL take `auto` and every backend unfog knows, built or not, its help listing them: a value none is spelled, or a backend this build leaves out, SHALL be a refused command line (exit 2), the latter naming its cargo feature.
+
+#### Scenario: A block left out of the build comes first
+- GIVEN a build without pimdir and an account carrying a `pimdir` block then a `caldav` one
+- WHEN `unfog --json tasklist list` runs
+- THEN it fails coded `backend-not-built`, naming `--features pimdir` and `--backend caldav`, and nothing connects
 
 ### Requirement: CalDAV writes reach the calendar named
 

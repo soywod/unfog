@@ -25,7 +25,7 @@ use crate::{
     backend::Backend,
     cli::resolve_account,
     config::{AccountConfig, Config},
-    error::{ErrorCode, coded},
+    error::{self, ErrorCode, coded},
     shared::{
         item::{ParkedAction, TaskItem, TaskItemQuery},
         task::Task,
@@ -47,6 +47,39 @@ pub struct TaskClient {
     inner: Option<BackendClient>,
     /// The account the command runs against, config already merged.
     pub account: Account,
+}
+
+/// The backend a command runs against: the first block the account
+/// configures that `backend` allows, in priority order (vdir, pimdir,
+/// CalDAV), `None` when it configures none.
+///
+/// `auto` stops on the block of a backend this build leaves out, returned
+/// as the error, rather than falls through to the next one: a
+/// configuration reaches the same backend in every build, or fails
+/// saying why.
+pub fn resolve_backend(
+    account_config: &AccountConfig,
+    backend: Backend,
+) -> Result<Option<Backend>, &'static str> {
+    for (name, built) in account_config.blocks() {
+        if !built {
+            if backend == Backend::Auto {
+                return Err(name);
+            }
+
+            continue;
+        }
+
+        let Ok(named) = name.parse::<Backend>() else {
+            continue;
+        };
+
+        if backend == Backend::Auto || backend == named {
+            return Ok(Some(named));
+        }
+    }
+
+    Ok(None)
 }
 
 /// The configuration of the backend a [`TaskClient`] speaks to.
@@ -87,34 +120,24 @@ impl TaskClient {
     pub fn new(
         config: Config,
         #[allow(unused_mut)] mut account_config: AccountConfig,
-        #[allow(unused_variables)] backend: Backend,
+        backend: Backend,
     ) -> Result<Self> {
-        #[allow(unused_mut)]
-        let mut selected: Option<BackendConfig> = None;
+        let configured = account_config.backends();
+        let resolved = resolve_backend(&account_config, backend)
+            .map_err(|name| error::backend_not_built(name, &configured))?;
 
-        #[cfg(feature = "vdir")]
-        if selected.is_none()
-            && backend.allows_vdir()
-            && let Some(vdir_config) = account_config.vdir.take()
-        {
-            selected = Some(BackendConfig::Vdir(vdir_config));
-        }
-
-        #[cfg(feature = "pimdir")]
-        if selected.is_none()
-            && backend.allows_pimdir()
-            && let Some(pimdir_config) = account_config.pimdir.take()
-        {
-            selected = Some(BackendConfig::Pimdir(pimdir_config));
-        }
-
-        #[cfg(feature = "caldav")]
-        if selected.is_none()
-            && backend.allows_caldav()
-            && let Some(caldav_config) = account_config.caldav.take()
-        {
-            selected = Some(BackendConfig::Caldav(Box::new(caldav_config)));
-        }
+        let selected = match resolved {
+            #[cfg(feature = "vdir")]
+            Some(Backend::Vdir) => account_config.vdir.take().map(BackendConfig::Vdir),
+            #[cfg(feature = "pimdir")]
+            Some(Backend::Pimdir) => account_config.pimdir.take().map(BackendConfig::Pimdir),
+            #[cfg(feature = "caldav")]
+            Some(Backend::Caldav) => account_config
+                .caldav
+                .take()
+                .map(|config| BackendConfig::Caldav(Box::new(config))),
+            _ => None,
+        };
 
         let Some(config_) = selected else {
             bail!("No backend matching `{backend}` is configured for this account");

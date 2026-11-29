@@ -88,7 +88,10 @@ fn a_receipt_says_whether_the_write_is_queued() {
     assert_eq!(created["queued"], false, "{created}");
 
     let aliased = json(home.path(), &["task", "create", "--summary", "Call Ann"]);
-    assert_eq!(aliased["queued"], false, "the former verb stays a hidden alias: {aliased}");
+    assert_eq!(
+        aliased["queued"], false,
+        "the former verb stays a hidden alias: {aliased}"
+    );
 
     let done = json(home.path(), &["task", "done", "4c1e"]);
     assert_eq!(done["queued"], false, "{done}");

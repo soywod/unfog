@@ -40,6 +40,10 @@ pub enum ErrorCode {
     /// No `-a` names an account and several are marked `default = true`,
     /// the configuration layers merged: the caller keeps one.
     AccountDefaultSeveral,
+    /// The account's backend is one this build leaves out, its block
+    /// loaded unread: the caller rebuilds with its cargo feature, or picks
+    /// another backend of the account with `--backend`.
+    BackendNotBuilt,
     /// No task of the scope has the handle or the `UID` prefix the
     /// command names.
     TaskNotFound,
@@ -199,6 +203,21 @@ pub fn pimdir(err: PimdirError) -> anyhow::Error {
         Some(code) => CodedError::new(code, message).into(),
         None => anyhow::Error::new(err),
     }
+}
+
+/// A refusal under `backend-not-built`: the account's `backend` block
+/// loaded unread, this build leaving that backend out, naming the first of
+/// the account's `built` backends, which `--backend` reaches instead.
+pub fn backend_not_built(backend: &str, built: &[&str]) -> Error {
+    let mut message = crate::backend::not_built(backend);
+
+    if let Some(other) = built.first() {
+        message.push_str(&format!(
+            "; this account's {other} backend is built (`--backend {other}`)"
+        ));
+    }
+
+    coded(ErrorCode::BackendNotBuilt, message)
 }
 
 /// A failure under `code`, its message `message`.

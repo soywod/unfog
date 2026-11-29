@@ -1,18 +1,50 @@
 //! # Backend
 //!
-//! The `--backend` selector, naming which backend the cross-protocol
-//! commands target and how `auto` resolves.
+//! The `--backend` selector, naming which backend the unified commands
+//! target and how `auto` resolves.
 
 use std::{fmt, str::FromStr};
 
 use anyhow::{Error, bail};
-use clap::Parser;
+use clap::{
+    Parser,
+    builder::{PossibleValue, PossibleValuesParser, TypedValueParser},
+};
+
+/// Every backend unfog knows, as `--backend` and its cargo feature spell
+/// it, in the order `auto` tries them.
+pub const ALL: [&str; 3] = ["vdir", "pimdir", "caldav"];
+
+/// Why nothing reaches `backend`, one of [`ALL`] this build leaves out.
+pub fn not_built(backend: &str) -> String {
+    format!("This build leaves out the `{backend}` backend, rebuild with `--features {backend}`")
+}
+
+/// The parser of `--backend`: `auto` and every backend unfog knows,
+/// built in or not, each with its help, so the help lists them and a
+/// value none is spelled is refused listing them, as calendula's is. A
+/// backend this build leaves out is refused naming its cargo feature.
+pub fn parser() -> impl TypedValueParser<Value = Backend> {
+    let auto = PossibleValue::new("auto")
+        .help("Take the first backend the account configures, in this order");
+    let values = ALL.map(|name| {
+        let label = match name {
+            "caldav" => "CalDAV",
+            name => name,
+        };
+        PossibleValue::new(name).help(format!("Pin the command to the account's {label} backend"))
+    });
+
+    PossibleValuesParser::new([auto].into_iter().chain(values))
+        .try_map(|backend| Backend::from_str(&backend))
+}
 
 /// Selects which backend a cross-protocol command targets.
 ///
-/// [`Auto`](Self::Auto) takes the first configured and compiled backend
-/// of unfog's priority order (vdir, pimdir, CalDAV): a local store before
-/// a network round-trip. A named variant pins that one instead.
+/// [`Auto`](Self::Auto) takes the first configured backend of unfog's
+/// priority order (vdir, pimdir, CalDAV): a local store before a network
+/// round-trip, one this build leaves out refused rather than passed
+/// over. A named variant pins that one instead.
 #[derive(Clone, Copy, Debug, Default, Parser, PartialEq, Eq)]
 pub enum Backend {
     /// The first configured backend, in unfog's priority order.
@@ -30,19 +62,19 @@ pub enum Backend {
 }
 
 impl Backend {
-    /// Whether the CalDAV arm of a shared command may run.
+    /// Whether the CalDAV arm of a unified command may run.
     #[cfg(feature = "caldav")]
     pub fn allows_caldav(self) -> bool {
         matches!(self, Self::Auto | Self::Caldav)
     }
 
-    /// Whether the pimdir arm of a shared command may run.
+    /// Whether the pimdir arm of a unified command may run.
     #[cfg(feature = "pimdir")]
     pub fn allows_pimdir(self) -> bool {
         matches!(self, Self::Auto | Self::Pimdir)
     }
 
-    /// Whether the vdir arm of a shared command may run.
+    /// Whether the vdir arm of a unified command may run.
     #[cfg(feature = "vdir")]
     pub fn allows_vdir(self) -> bool {
         matches!(self, Self::Auto | Self::Vdir)
@@ -61,6 +93,7 @@ impl FromStr for Backend {
             "pimdir" => Ok(Self::Pimdir),
             #[cfg(feature = "vdir")]
             "vdir" => Ok(Self::Vdir),
+            backend if ALL.contains(&backend) => bail!(not_built(backend)),
             backend => bail!("Invalid backend `{backend}`"),
         }
     }

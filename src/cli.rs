@@ -29,7 +29,7 @@ use crate::pimdir::{backend::PimdirBackend, cli::PimdirCommand};
 use crate::vdir::{cli::VdirCommand, client::build_vdir_client};
 use crate::{
     account::cli::AccountCommand,
-    backend::Backend,
+    backend::{self, Backend},
     config::{AccountConfig, Config},
     error,
     gtd::cli::GtdCommand,
@@ -54,17 +54,17 @@ pub struct UnfogCli {
     pub config: ConfigFlags,
     #[command(flatten)]
     pub account: AccountFlag,
-    /// Force a specific backend for the cross-protocol commands.
+    /// Force a specific backend for the unified commands.
     ///
-    /// Only the shared commands (`tasklist`, `task`, `import`) read it:
-    /// the protocol-specific subcommands each already name their
-    /// backend.
-    ///
-    /// With `auto`, the first configured backend wins, in unfog's
-    /// priority order (vdir, pimdir, caldav). Any other value
-    /// pins that one, and the command bails when the account carries
-    /// no matching block.
-    #[arg(short, long, global = true, default_value_t)]
+    /// Only the unified commands read it (`tasklist`, `task`, `gtd`,
+    /// `worktime`, `import`, `account check`), the protocol-specific ones
+    /// always using their own backend. `auto`, the default, picks the
+    /// first configured backend in unfog's priority order (vdir, pimdir,
+    /// caldav), a backend this build leaves out refused naming the cargo
+    /// feature bringing it back rather than passed over. Any other value
+    /// pins that one, and the command bails when the account carries no
+    /// matching block.
+    #[arg(short, long, global = true, default_value_t, value_parser = backend::parser())]
     pub backend: Backend,
     #[command(flatten)]
     pub json: JsonFlag,

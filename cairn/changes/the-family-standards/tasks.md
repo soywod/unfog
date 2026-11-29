@@ -73,7 +73,7 @@ Each numbered step opens its own change folder when it starts (proposal, tasks, 
 
 - [x] `task add` with `create` hidden; `tasklist update` on the three backends; `caldav propfind`, `mkcalendar` and `rmcol`
 - [ ] src/capability.rs: the registry, `capability-missing` before connecting, `account capability`, the `Backends:` help footer
-- [ ] src/backend.rs: `auto` never falling through, `backend-not-built`, a `--backend` the build leaves out refused by the command line
+- [x] src/backend.rs: `auto` never falling through, `backend-not-built`, a `--backend` the build leaves out refused by the command line
 - [ ] "shared API" renamed "unified API" in the code, the help and the specs
 - [ ] tests/capability.rs, tests/help.rs
 
